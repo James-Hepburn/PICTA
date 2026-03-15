@@ -45,9 +45,16 @@ class PuzzleViewModel: ObservableObject {
                 grid [row][col] = .empty
             case .empty:
                 grid [row][col] = .marked
-                // Check if this cell should actually be filled
                 if puzzle.solution [row][col] != nil {
+                    // X on a cell that should be filled — wrong
+                    DispatchQueue.main.asyncAfter (deadline: .now () + 0.15) {
+                        self.grid [row][col] = .empty
+                    }
+                    SoundManager.shared.playWrong ()
                     deductLife ()
+                } else {
+                    // X on a cell that should be empty — correct
+                    SoundManager.shared.playCorrect ()
                 }
             default:
                 break
@@ -73,8 +80,10 @@ class PuzzleViewModel: ObservableObject {
                 DispatchQueue.main.asyncAfter (deadline: .now () + 0.15) {
                     self.grid [row][col] = .empty
                 }
+                SoundManager.shared.playWrong ()
                 deductLife ()
             } else {
+                SoundManager.shared.playCorrect ()
                 checkSolution ()
             }
         }
@@ -84,6 +93,7 @@ class PuzzleViewModel: ObservableObject {
         mistakeCount += 1
         livesRemaining -= 1
         if livesRemaining <= 0 {
+            SoundManager.shared.playGameOver ()
             stopTimer ()
             DispatchQueue.main.asyncAfter (deadline: .now () + 0.2) {
                 self.isGameOver = true
@@ -119,6 +129,7 @@ class PuzzleViewModel: ObservableObject {
     private func solvePuzzle () {
         stopTimer ()
         isSolved = true
+        SoundManager.shared.playComplete ()
         PuzzleProgress.shared.markCompleted (puzzle.id)
         
         DispatchQueue.main.asyncAfter (deadline: .now () + 0.3) {

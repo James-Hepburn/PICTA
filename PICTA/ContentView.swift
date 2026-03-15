@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject var gameData: GameData
+    @EnvironmentObject var progress: PuzzleProgress
     @State private var animateTitle = true
     
     var body: some View {
@@ -150,7 +151,7 @@ struct ContentView: View {
     // MARK: - Stats
     var statsRow: some View {
         let totalPuzzles   = gameData.packs.reduce (0) { $0 + $1.puzzles.count }
-        let completedCount = gameData.packs.reduce (0) { $0 + $1.completedCount }
+        let completedCount = progress.completedPuzzles.count
         
         return HStack (spacing: 0) {
             statItem (value: "\(gameData.packs.count)", label: "PACKS")

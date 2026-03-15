@@ -142,11 +142,6 @@ struct PuzzleView: View {
     // MARK: - Action Row
     var actionRow: some View {
         HStack (spacing: 12) {
-            actionButton (icon: "eraser.fill", label: "ERASE", isActive: vm.isErasing) {
-                vm.isErasing.toggle ()
-                vm.isMarking = false
-            }
-            
             actionButton (icon: "xmark", label: "MARK", isActive: vm.isMarking) {
                 vm.isMarking.toggle ()
                 vm.isErasing = false
