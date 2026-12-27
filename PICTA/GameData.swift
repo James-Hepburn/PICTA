@@ -42,7 +42,8 @@ final class GameData: ObservableObject {
     static let shared = GameData ()
 
     let packs: [NonogramPack]
-    let puzzleCount: Int
+    /// The daily mosaic comes from these, so everyone gets the same one.
+    let freePacks: [NonogramPack]
     private let byID: [String: NonogramPuzzle]
 
     private init () {
@@ -56,7 +57,7 @@ final class GameData: ObservableObject {
             fatalError ("Levels.txt: \(error)")
         }
         let all = packs.flatMap (\.puzzles)
-        puzzleCount = all.count
+        freePacks = packs.filter { $0.productID == nil }
         byID = Dictionary (uniqueKeysWithValues: all.map { ($0.id, $0) })
     }
 
@@ -93,11 +94,12 @@ enum LevelParser {
             if line.isEmpty || line.hasPrefix ("//") { continue }
             if line.hasPrefix ("#") {
                 try finishLevel ()
-                let f = try fields (line, 4)
-                packs.append (NonogramPack (id: f[0], title: f[1], icon: f[2], accentColor: Color (hex: f[3]), puzzles: []))
+                let f = try fields (line, 4...5)
+                packs.append (NonogramPack (id: f[0], title: f[1], icon: f[2], accentColor: Color (hex: f[3]),
+                                            productID: f.count == 5 ? f[4] : nil, puzzles: []))
             } else if line.hasPrefix ("@") {
                 try finishLevel ()
-                header = try fields (line, 3)
+                header = try fields (line, 3...3)
             } else {
                 rows.append (try line.map { char in
                     if char == "." { return nil }
@@ -112,9 +114,9 @@ enum LevelParser {
         return packs
     }
 
-    private static func fields (_ line: String, _ count: Int) throws -> [String] {
+    private static func fields (_ line: String, _ count: ClosedRange<Int>) throws -> [String] {
         let parts = line.dropFirst ().split (separator: "|").map { $0.trimmingCharacters (in: .whitespaces) }
-        guard parts.count == count else { throw Failure (description: "expected \(count) fields: \(line)") }
+        guard count.contains (parts.count) else { throw Failure (description: "wrong number of fields: \(line)") }
         return parts
     }
 }

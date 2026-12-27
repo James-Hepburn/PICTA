@@ -7,6 +7,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.relaxed) private var relaxed = false
     @AppStorage(AppSettings.autoMark) private var autoMark = true
     @AppStorage(AppSettings.colorLetters) private var colorLetters = false
+    @EnvironmentObject private var store: Store
 
     var body: some View {
         NavigationStack {
@@ -30,7 +31,12 @@ struct SettingsView: View {
                     Toggle ("Sound", isOn: $sound)
                     Toggle ("Haptics", isOn: $haptics)
                 }
+                Section ("Purchases") {
+                    Button ("Restore purchases") { Task { await store.restore () } }
+                        .disabled (store.isBusy)
+                }
             }
+            .storeMessage ()
             .navigationTitle ("Settings")
             .navigationBarTitleDisplayMode (.inline)
             .toolbar {

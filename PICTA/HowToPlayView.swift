@@ -15,6 +15,7 @@ struct HowToPlayView: View {
                          clues: [("g", 3), ("w", 2)], cells: [nil, "g", "g", "g", "w", "w", nil])
                     text ("Paint", "Pick a color, then tap a cell or drag along a row or column.")
                     text ("Mark blanks", "Use the X tool on cells you know are empty.")
+                    text ("Zoom", "On large levels, pinch to zoom in and drag with two fingers to look around, or use the magnifying glass. The clues stay in view.")
                     text ("Three lives", "A wrong move costs a life. Every level can be solved by logic, so you never have to guess. Turn on Relaxed mode in Settings to play without lives.")
                     text ("Three stars", "Each mistake or hint costs one star. You always keep at least one.")
                 }

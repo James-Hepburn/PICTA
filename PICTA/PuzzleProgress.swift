@@ -6,6 +6,25 @@ struct PuzzleRecord: Codable, Equatable {
     var bestTime: Int
 }
 
+/// The part of the progress that iCloud shares between devices.
+/// Merging only ever adds, so no device can take away what another has earned.
+struct ProgressSnapshot: Codable, Equatable {
+    var completed: Set<String> = []
+    var daily: Set<String> = []
+    var records: [String: PuzzleRecord] = [:]
+    var last: String?
+
+    func merged (with other: ProgressSnapshot) -> ProgressSnapshot {
+        ProgressSnapshot (
+            completed: completed.union (other.completed),
+            daily: daily.union (other.daily),
+            records: records.merging (other.records) {
+                PuzzleRecord (stars: max ($0.stars, $1.stars), bestTime: min ($0.bestTime, $1.bestTime))
+            },
+            last: last ?? other.last)
+    }
+}
+
 struct SavedGame: Codable, Equatable {
     var cells: String // one CellState raw value per cell, row by row
     var lives: Int
@@ -23,6 +42,9 @@ final class PuzzleProgress: ObservableObject {
     @Published private(set) var dailyDays: Set<String> = []
     @Published private(set) var lastCompleted: String?
     @Published private(set) var inProgress: Set<String> = []
+
+    /// Called after each win, to update iCloud and Game Center.
+    var onWin: (() -> Void)?
 
     // "completedPuzzles" is the key used since version 1. Keep it.
     private let completedKey = "completedPuzzles"
@@ -47,6 +69,9 @@ final class PuzzleProgress: ObservableObject {
         discardOldDailySaves ()
     }
 
+    /// Cleaning up on the main actor, the compiler's default here, crashed in tests on iOS 26.3.
+    nonisolated deinit {}
+
     // MARK: Completion
     func isCompleted (_ id: String) -> Bool { completedPuzzles.contains (id) }
 
@@ -56,6 +81,7 @@ final class PuzzleProgress: ObservableObject {
 
     func recordWin (_ id: String, stars: Int, time: Int) {
         clearSave (id)
+        defer { onWin? () }
         if let day = DailyPuzzle.day (fromID: id) {
             dailyDays.insert (day)
             store.set(Array (dailyDays), forKey: dailyKey)
@@ -68,7 +94,29 @@ final class PuzzleProgress: ObservableObject {
 
         let old = records[id]
         records[id] = PuzzleRecord (stars: max (stars, old?.stars ?? 0), bestTime: min (time, old?.bestTime ?? time))
+        saveRecords ()
+    }
+
+    private func saveRecords () {
         if let data = try? JSONEncoder ().encode (records) { store.set(data, forKey: recordsKey) }
+    }
+
+    // MARK: Sharing between devices
+    var snapshot: ProgressSnapshot {
+        ProgressSnapshot (completed: completedPuzzles, daily: dailyDays, records: records, last: lastCompleted)
+    }
+
+    func merge (_ other: ProgressSnapshot) {
+        let mine = snapshot, all = mine.merged (with: other)
+        guard all != mine else { return }
+        completedPuzzles = all.completed
+        dailyDays = all.daily
+        records = all.records
+        lastCompleted = all.last
+        store.set(Array (completedPuzzles), forKey: completedKey)
+        store.set(Array (dailyDays), forKey: dailyKey)
+        store.set(lastCompleted, forKey: lastKey)
+        saveRecords ()
     }
 
     // MARK: Daily streak
@@ -86,6 +134,23 @@ final class PuzzleProgress: ObservableObject {
             date = previous
         }
         return count
+    }
+
+    /// The longest run of solved days so far.
+    var longestStreak: Int {
+        let calendar = Calendar (identifier: .gregorian)
+        let days = dailyDays.compactMap { key -> Int? in
+            let parts = key.split (separator: "-").compactMap { Int ($0) }
+            guard parts.count == 3, let date = calendar.date (from: DateComponents (year: parts[0], month: parts[1], day: parts[2], hour: 12)) else { return nil }
+            return calendar.ordinality (of: .day, in: .era, for: date)
+        }
+        var best = 0, run = 0, previous: Int?
+        for day in days.sorted () {
+            run = previous == day - 1 ? run + 1 : 1
+            best = max (best, run)
+            previous = day
+        }
+        return best
     }
 
     // MARK: Saved games

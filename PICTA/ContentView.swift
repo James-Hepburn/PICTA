@@ -6,11 +6,15 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var showSettings = false
     @State private var showHowTo = false
+    @State private var showAchievements = false
+    @EnvironmentObject private var store: Store
     @State private var today = Date ()
 
-    private var daily: NonogramPuzzle { DailyPuzzle.puzzle (for: today, from: gameData.packs) }
+    private var daily: NonogramPuzzle { DailyPuzzle.puzzle (for: today, from: gameData.freePacks) }
     private var dailyDone: Bool { progress.dailyDays.contains (DailyPuzzle.key (for: today)) }
-    private var solvedCount: Int { gameData.packs.reduce (0) { $0 + progress.completedCount (in: $1) } }
+    private var myPacks: [NonogramPack] { gameData.packs.filter (store.isUnlocked) }
+    private var solvedCount: Int { myPacks.reduce (0) { $0 + progress.completedCount (in: $1) } }
+    private var levelCount: Int { myPacks.reduce (0) { $0 + $1.puzzles.count } }
 
     var body: some View {
         NavigationStack {
@@ -37,6 +41,9 @@ struct ContentView: View {
                     Button ("How to play", systemImage: "questionmark.circle") { showHowTo = true }
                 }
                 ToolbarItem (placement: .topBarTrailing) {
+                    Button ("Achievements", systemImage: "trophy") { showAchievements = true }
+                }
+                ToolbarItem (placement: .topBarTrailing) {
                     Button ("Settings", systemImage: "gearshape") { showSettings = true }
                 }
             }
@@ -44,6 +51,7 @@ struct ContentView: View {
         }
         .sheet (isPresented: $showSettings) { SettingsView () }
         .sheet (isPresented: $showHowTo) { HowToPlayView () }
+        .sheet (isPresented: $showAchievements) { AchievementsView () }
         .onChange (of: scenePhase) { _, phase in
             if phase == .active { today = Date () } // the date may have changed overnight
         }
@@ -102,7 +110,7 @@ struct ContentView: View {
 
     private var stats: some View {
         HStack (spacing: 0) {
-            stat ("\(solvedCount)/\(gameData.puzzleCount)", "Solved")
+            stat ("\(solvedCount)/\(levelCount)", "Solved")
             stat ("\(progress.records.values.reduce(0) { $0 + $1.stars })", "Stars")
             stat ("\(progress.streak(today: today))", "Day streak")
         }
@@ -128,5 +136,6 @@ struct ContentView: View {
     ContentView ()
         .environmentObject (GameData.shared)
         .environmentObject (PuzzleProgress.shared)
+        .environmentObject (Store.shared)
         .preferredColorScheme (.dark)
 }

@@ -1,3 +1,4 @@
+import StoreKitTest
 import XCTest
 
 /// Plays through the real app: solve a level, leave and resume one, lose one.
@@ -7,7 +8,7 @@ final class PICTAUITests: XCTestCase {
     override func setUp () {
         continueAfterFailure = false
         // Launch arguments override stored values, so each run starts as a new player.
-        app.launchArguments = ["-skipIntro", "-completedPuzzles", "()", "-settings.seenHowTo", "YES", "-settings.relaxed", "NO", "-settings.colorLetters", "NO"]
+        app.launchArguments = ["-skipIntro", "-noAccounts", "-completedPuzzles", "()", "-settings.seenHowTo", "YES", "-settings.relaxed", "NO", "-settings.colorLetters", "NO"]
     }
 
     @MainActor
@@ -80,6 +81,78 @@ final class PICTAUITests: XCTestCase {
         sleep (2)
         snap ("9 Landscape")
         XCTAssertTrue (app.buttons ["hint"].isHittable)
+    }
+
+    /// On an iPad the cells are large enough, so there is nothing to zoom.
+    @MainActor
+    func testZoom () throws {
+        app.launch ()
+        open (pack: "pompeii", level: "pompeii_10")
+        let zoom = app.buttons ["zoom"]
+        try XCTSkipUnless (zoom.waitForExistence (timeout: 2), "no zoom at this size")
+        app.buttons ["color_r"].tap () // wrong for almost every cell, so a stray touch would cost a life
+        let lives = app.descendants (matching: .any) ["lives"].firstMatch
+        let small = cell (7, 7).frame.width
+
+        app.pinch (withScale: 2.5, velocity: 2)
+        XCTAssertGreaterThan (cell (7, 7).frame.width, small * 1.5)
+        XCTAssertEqual (lives.label, "3 lives left", "a pinch painted a cell")
+        snap ("10 Zoomed")
+
+        // Paint while zoomed. The cell in the middle is orange.
+        app.buttons ["color_o"].tap ()
+        cell (7, 7).tap ()
+        XCTAssertEqual (cell (7, 7).value as? String, "Orange")
+        XCTAssertEqual (lives.label, "3 lives left")
+
+        // A finger dragged on the clues moves the board.
+        let before = cell (7, 7).frame
+        let clues = app.coordinate (withNormalizedOffset: .zero).withOffset (CGVector (dx: 60, dy: before.midY))
+        clues.press (forDuration: 0.05, thenDragTo: clues.withOffset (CGVector (dx: 0, dy: 90)))
+        XCTAssertGreaterThan (cell (7, 7).frame.midY, before.midY + 40)
+        XCTAssertEqual (lives.label, "3 lives left")
+
+        zoom.tap ()
+        sleep (1)
+        XCTAssertEqual (cell (7, 7).frame.width, small, accuracy: 1)
+        zoom.tap ()
+        sleep (1)
+        XCTAssertGreaterThan (cell (7, 7).frame.width, small * 1.5)
+        snap ("11 Zoomed with button")
+    }
+
+    @MainActor
+    func testUnlockAPack () throws {
+        let file = URL (filePath: #filePath).deletingLastPathComponent ().deletingLastPathComponent ().appending (path: "PICTA.storekit")
+        let session = try SKTestSession (contentsOf: file)
+        session.resetToDefaultState ()
+        session.clearTransactions ()
+        session.disableDialogs = true
+        defer { session.clearTransactions () }
+
+        app.launch ()
+        app.buttons ["Achievements"].tap ()
+        XCTAssertTrue (app.staticTexts ["Achievements"].waitForExistence (timeout: 5))
+        snap ("12 Achievements")
+        app.buttons ["Done"].tap ()
+
+        app.buttons ["play"].tap ()
+        let egypt = app.descendants (matching: .any) ["pack_egypt"].firstMatch
+        for _ in 0..<15 where !(egypt.exists && egypt.isHittable) { app.swipeUp () } // the store may need a few seconds
+        XCTAssertTrue (egypt.waitForExistence (timeout: 10))
+        snap ("13 Packs for sale")
+        egypt.tap ()
+        let second = app.descendants (matching: .any) ["level_egypt_02"].firstMatch
+        XCTAssertTrue (second.waitForExistence (timeout: 5))
+        XCTAssertFalse (second.isEnabled)
+        snap ("14 Locked pack")
+
+        app.buttons ["unlock"].tap ()
+        XCTAssertTrue (app.buttons ["unlock"].waitForNonExistence (timeout: 15))
+        XCTAssertTrue (second.isEnabled)
+        snap ("15 Unlocked pack")
+        second.tap ()
+        XCTAssertTrue (app.buttons ["mark"].waitForExistence (timeout: 5))
     }
 
     @MainActor

@@ -19,6 +19,7 @@ final class PuzzleViewModel: ObservableObject {
     @Published private(set) var elapsed = 0
     @Published private(set) var isSolved = false
     @Published private(set) var isGameOver = false
+    @Published private(set) var newAchievements: [Achievement] = []
     @Published private(set) var wrongCell: GridPos?
     @Published private(set) var hintCell: GridPos?
     @Published private(set) var strokeCell: GridPos?
@@ -45,6 +46,9 @@ final class PuzzleViewModel: ObservableObject {
         tool = puzzle.colors.first.map (Tool.paint) ?? .mark
         restore ()
     }
+
+    /// Cleaning up on the main actor, the compiler's default here, crashed in tests on iOS 26.3.
+    nonisolated deinit {}
 
     var isPlaying: Bool { !isSolved && !isGameOver }
     var hintsLeft: Int { Self.maxHints - hintsUsed }
@@ -186,7 +190,9 @@ final class PuzzleViewModel: ObservableObject {
     private func checkSolved () {
         guard isPlaying, missingCells.isEmpty else { return }
         isSolved = true
+        let before = Achievement.earned (progress)
         progress.recordWin (puzzle.id, stars: stars, time: elapsed)
+        newAchievements = Achievement.all.filter { !before.contains ($0.id) && $0.isEarned (progress) }
         sounds?.playComplete ()
     }
 
@@ -232,6 +238,7 @@ final class PuzzleViewModel: ObservableObject {
         elapsed = 0
         isSolved = false
         isGameOver = false
+        newAchievements = []
         wrongCell = nil
         hintCell = nil
         strokeStart = nil

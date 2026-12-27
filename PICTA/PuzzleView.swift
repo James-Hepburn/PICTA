@@ -37,6 +37,8 @@ struct PuzzleView: View {
     @State private var showHowTo = false
     @State private var showSettings = false
     @State private var confirmRestart = false
+    @State private var camera = BoardCamera ()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init (puzzle: NonogramPuzzle, heading: String, onNext: (() -> Void)?) {
         self.heading = heading
@@ -59,7 +61,7 @@ struct PuzzleView: View {
                     let wide = geo.size.width > geo.size.height * 1.15
                     let layout = wide ? AnyLayout (HStackLayout (spacing: 20)) : AnyLayout (VStackLayout (spacing: 14))
                     layout {
-                        BoardView (vm: vm)
+                        BoardView (vm: vm, camera: $camera)
                         tools
                             .frame (maxWidth: wide ? 250 : 560)
                     }
@@ -166,6 +168,14 @@ struct PuzzleView: View {
                     .disabled (vm.hintsLeft == 0)
                     .opacity (vm.hintsLeft == 0 ? 0.45 : 1)
                     .accessibilityIdentifier ("hint")
+                if camera.canZoom {
+                    toolButton (camera.isZoomed ? "Zoom out" : "Zoom in", icon: camera.isZoomed ? "minus.magnifyingglass" : "plus.magnifyingglass", isOn: false) {
+                        withAnimation (reduceMotion ? nil : .snappy) { camera.toggle (gridSize: vm.puzzle.gridSize) }
+                    }
+                    .labelStyle (.iconOnly)
+                    .frame (width: 54)
+                    .accessibilityIdentifier ("zoom")
+                }
             }
         }
         .padding (14)
@@ -247,6 +257,17 @@ struct CelebrationView: View {
                             Text ("Solved in \(vm.timeString)")
                                 .font (.subheadline.monospacedDigit ())
                                 .foregroundStyle (Theme.parchment.opacity (0.85))
+                        }
+
+                        ForEach (vm.newAchievements) { achievement in
+                            Label {
+                                Text ("Achievement: \(achievement.title)")
+                            } icon: {
+                                Image (systemName: achievement.icon)
+                            }
+                            .font (.system (.subheadline, design: .serif, weight: .bold))
+                            .foregroundStyle (Theme.gold)
+                            .accessibilityIdentifier ("newAchievement")
                         }
 
                         Text (vm.puzzle.fact)

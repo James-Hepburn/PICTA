@@ -1,15 +1,18 @@
+import StoreKit
 import SwiftUI
 
 struct PackSelectionView: View {
     @EnvironmentObject private var gameData: GameData
     @EnvironmentObject private var progress: PuzzleProgress
+    @EnvironmentObject private var store: Store
 
     var body: some View {
         ScrollView {
             LazyVGrid (columns: [GridItem (.adaptive (minimum: 155, maximum: 260), spacing: 14)], spacing: 14) {
-                ForEach (gameData.packs) { pack in
+                ForEach (gameData.packs.filter (store.isListed)) { pack in
                     NavigationLink { LevelSelectionView (pack: pack) } label: {
-                        PackCard (pack: pack, completed: progress.completedCount (in: pack))
+                        PackCard (pack: pack, completed: progress.completedCount (in: pack),
+                                  price: store.isUnlocked (pack) ? nil : store.product (for: pack)?.displayPrice)
                     }
                     .buttonStyle (.plain)
                     .accessibilityIdentifier ("pack_\(pack.id)")
@@ -18,6 +21,7 @@ struct PackSelectionView: View {
             .padding (18)
         }
         .romanNavigation ("Collections")
+        .task { await store.loadProductsPatiently () }
     }
 }
 
@@ -25,6 +29,7 @@ struct PackSelectionView: View {
 struct PackCard: View {
     let pack: NonogramPack
     let completed: Int
+    let price: String? // nil when the player has the pack
 
     private var isComplete: Bool { completed == pack.puzzles.count }
     private var sizes: String {
@@ -47,6 +52,14 @@ struct PackCard: View {
                     Image (systemName: "checkmark.seal.fill")
                         .font (.title3)
                         .foregroundStyle (Theme.gold)
+                        .padding (8)
+                } else if let price {
+                    Label (price, systemImage: "lock.fill")
+                        .font (.caption.bold ())
+                        .foregroundStyle (Theme.umber)
+                        .padding (.horizontal, 8)
+                        .padding (.vertical, 4)
+                        .background (Theme.gold, in: Capsule ())
                         .padding (8)
                 }
             }
@@ -71,6 +84,6 @@ struct PackCard: View {
         .clipShape (RoundedRectangle (cornerRadius: 14))
         .contentShape (Rectangle ())
         .accessibilityElement (children: .ignore)
-        .accessibilityLabel ("\(pack.title), \(completed) of \(pack.puzzles.count) solved")
+        .accessibilityLabel ("\(pack.title), \(completed) of \(pack.puzzles.count) solved" + (price.map { ", locked, \($0)" } ?? ""))
     }
 }
