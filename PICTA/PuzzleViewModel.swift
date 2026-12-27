@@ -1,228 +1,247 @@
 import SwiftUI
 import Combine
 
-class PuzzleViewModel: ObservableObject {
-    let puzzle: NonogramPuzzle
-    
-    @Published var grid: [[CellState]]
-    @Published var selectedColor: String = ""
-    @Published var isErasing: Bool = false
-    @Published var isMarking: Bool = false // X marks
-    @Published var isSolved: Bool = false
-    @Published var showCelebration: Bool = false
-    @Published var mistakeCount: Int = 0
-    @Published var elapsedSeconds: Int = 0
-    @Published var livesRemaining: Int = 3
-    @Published var isGameOver:     Bool = false
-    
-    private var timer: AnyCancellable?
-    private var startTime: Date = Date ()
-    
-    let availableColors: [(String, Color)]
-    
-    init (puzzle: NonogramPuzzle) {
-        self.puzzle = puzzle
-        self.grid = Array (repeating: Array (repeating: .empty, count: puzzle.gridSize), count: puzzle.gridSize)
-        
-        // Extract unique colors from solution
-        let colorNames = Set (puzzle.solution.flatMap { $0 }.compactMap { $0 })
-        self.availableColors = colorNames.compactMap { name in
-            guard let color = PictaColors.map [name] else { return nil }
-            return (name, color)
-        }.sorted { $0.0 < $1.0 }
-        
-        self.selectedColor = availableColors.first?.0 ?? ""
-        startTimer ()
+final class PuzzleViewModel: ObservableObject {
+    enum Tool: Equatable {
+        case paint (Character)
+        case mark
     }
-    
-    // MARK: - Cell Interaction
-    func tapCell (row: Int, col: Int) {
-        guard !isSolved && !isGameOver else { return }
-        
-        if isMarking {
-            switch grid [row][col] {
-            case .marked:
-                grid [row][col] = .empty
-            case .empty:
-                grid [row][col] = .marked
-                if puzzle.solution [row][col] != nil {
-                    // X on a cell that should be filled — wrong
-                    DispatchQueue.main.asyncAfter (deadline: .now () + 0.15) {
-                        self.grid [row][col] = .empty
-                    }
-                    SoundManager.shared.playWrong ()
-                    deductLife ()
-                } else {
-                    // X on a cell that should be empty — correct
-                    SoundManager.shared.playCorrect ()
-                }
-            default:
-                break
-            }
+
+    static let maxLives = 3
+    static let maxHints = 3
+
+    let puzzle: NonogramPuzzle
+
+    @Published private(set) var grid: [[CellState]]
+    @Published private(set) var lives = maxLives
+    @Published private(set) var mistakes = 0
+    @Published private(set) var hintsUsed = 0
+    @Published private(set) var elapsed = 0
+    @Published private(set) var isSolved = false
+    @Published private(set) var isGameOver = false
+    @Published private(set) var wrongCell: GridPos?
+    @Published private(set) var hintCell: GridPos?
+    @Published private(set) var strokeCell: GridPos?
+    @Published var tool: Tool
+
+    private let progress: PuzzleProgress
+    private let settings: UserDefaults
+    private let sounds: SoundManager?
+
+    // Current drag
+    private var strokeStart: GridPos?
+    private var strokeIsHorizontal: Bool?
+    private var strokeStopped = false
+
+    init (puzzle: NonogramPuzzle,
+         progress: PuzzleProgress = .shared,
+         settings: UserDefaults = .standard,
+         sounds: SoundManager? = .shared) {
+        self.puzzle = puzzle
+        self.progress = progress
+        self.settings = settings
+        self.sounds = sounds
+        grid = Self.blankGrid (puzzle.gridSize)
+        tool = puzzle.colors.first.map (Tool.paint) ?? .mark
+        restore ()
+    }
+
+    var isPlaying: Bool { !isSolved && !isGameOver }
+    var hintsLeft: Int { Self.maxHints - hintsUsed }
+    var stars: Int { max (1, 3 - mistakes - hintsUsed) }
+    var timeString: String { Self.format (elapsed) }
+
+    static func format (_ seconds: Int) -> String {
+        String (format: "%02d:%02d", seconds / 60, seconds % 60)
+    }
+
+    // MARK: - Strokes
+    /// Call with the cell under the finger, for taps and drags alike.
+    /// A drag stays on one row or column, and stops at the first mistake.
+    func stroke (to target: GridPos) {
+        guard isPlaying, !strokeStopped else { return }
+        guard let start = strokeStart, let last = strokeCell else {
+            strokeStart = target
+            strokeCell = target
+            strokeStopped = !apply (at: target)
             return
         }
-        
-        if isErasing {
-            grid [row][col] = .empty
-            return
+        if strokeIsHorizontal == nil, target != start {
+            strokeIsHorizontal = abs (target.col - start.col) >= abs (target.row - start.row)
         }
-        
-        guard !selectedColor.isEmpty else { return }
-        
-        switch grid [row][col] {
-        case .filled (let colorName) where colorName == selectedColor:
-            grid [row][col] = .empty
+        guard let horizontal = strokeIsHorizontal else { return }
+        let end = horizontal ? GridPos (row: start.row, col: target.col) : GridPos (row: target.row, col: start.col)
+
+        // Fast drags can skip cells, so walk through each one in between.
+        var cell = last
+        while cell != end, !strokeStopped, isPlaying {
+            cell = GridPos (row: cell.row + (end.row - cell.row).signum (), col: cell.col + (end.col - cell.col).signum ())
+            strokeCell = cell
+            strokeStopped = !apply (at: cell)
+        }
+    }
+
+    func endStroke () {
+        guard strokeStart != nil else { return }
+        strokeStart = nil
+        strokeCell = nil
+        strokeIsHorizontal = nil
+        strokeStopped = false
+        save ()
+    }
+
+    /// Returns false on a mistake. Settled cells are left alone.
+    @discardableResult
+    private func apply (at pos: GridPos) -> Bool {
+        guard grid[pos.row][pos.col] == .empty else { return true }
+        let answer = puzzle.solution[pos.row][pos.col]
+        switch tool {
+        case .paint (let color) where color == answer:
+            fill (pos)
+        case .mark where answer == nil:
+            grid[pos.row][pos.col] = .marked
+            hintCell = nil
         default:
-            grid [row][col] = .filled (colorName: selectedColor)
-            let expected = puzzle.solution [row][col]
-            if expected != selectedColor {
-                // Wrong color or filled a blank cell
-                DispatchQueue.main.asyncAfter (deadline: .now () + 0.15) {
-                    self.grid [row][col] = .empty
-                }
-                SoundManager.shared.playWrong ()
-                deductLife ()
-            } else {
-                SoundManager.shared.playCorrect ()
-                checkSolution ()
+            mistake (at: pos)
+            return false
+        }
+        sounds?.playCorrect ()
+        checkSolved ()
+        return true
+    }
+
+    private func fill (_ pos: GridPos) {
+        grid[pos.row][pos.col] = .filled
+        hintCell = nil
+        guard AppSettings.isOn (AppSettings.autoMark, in: settings) else { return }
+        if isRowComplete (pos.row) {
+            for col in grid.indices where grid[pos.row][col] == .empty { grid[pos.row][col] = .marked }
+        }
+        if isColComplete (pos.col) {
+            for row in grid.indices where grid[row][pos.col] == .empty { grid[row][pos.col] = .marked }
+        }
+    }
+
+    private func mistake (at pos: GridPos) {
+        mistakes += 1
+        wrongCell = pos
+        Task { [weak self] in
+            try? await Task.sleep (for: .milliseconds (450))
+            if self?.wrongCell == pos { self?.wrongCell = nil }
+        }
+        if !AppSettings.isOn (AppSettings.relaxed, in: settings) {
+            lives -= 1
+            if lives <= 0 {
+                isGameOver = true
+                progress.clearSave (puzzle.id)
+                sounds?.playGameOver ()
+                return
+            }
+        }
+        sounds?.playWrong ()
+    }
+
+    // MARK: - Hints
+    /// Fills one cell the player could work out from the board as it stands.
+    func useHint () {
+        guard isPlaying, hintsLeft > 0 else { return }
+        var solver = LineSolver (puzzle: puzzle, state: grid)
+        var pick: GridPos?
+        repeat {
+            let learned = solver.pass ()
+            pick = missingCells.first { solver.isKnown ($0.row, $0.col) }
+            if !learned { break }
+        } while pick == nil
+        guard let pos = pick ?? missingCells.first else { return }
+
+        hintsUsed += 1
+        fill (pos)
+        hintCell = pos
+        sounds?.playCorrect ()
+        checkSolved ()
+        save ()
+    }
+
+    private var missingCells: [GridPos] {
+        grid.indices.flatMap { row in
+            grid.indices.compactMap { col in
+                puzzle.solution[row][col] != nil && grid[row][col] != .filled ? GridPos (row: row, col: col) : nil
             }
         }
     }
 
-    private func deductLife () {
-        mistakeCount += 1
-        livesRemaining -= 1
-        if livesRemaining <= 0 {
-            SoundManager.shared.playGameOver ()
-            stopTimer ()
-            DispatchQueue.main.asyncAfter (deadline: .now () + 0.2) {
-                self.isGameOver = true
-            }
-        }
-    }
-    
-    // MARK: - Validation
-    func checkSolution () {
-        for row in 0..<puzzle.gridSize {
-            for col in 0..<puzzle.gridSize {
-                let expected = puzzle.solution [row][col]
-                let current = grid [row][col]
-                
-                switch (expected, current) {
-                case (nil, .filled):
-                    return // Not solved yet — wrong cell filled
-                case (let e?, .filled (let c)) where e != c:
-                    return // Wrong color
-                case (let e?, .empty):
-                    let _ = e
-                    return // Missing fill
-                default:
-                    continue
-                }
-            }
-        }
-        
-        // All cells match!
-        solvePuzzle ()
-    }
-    
-    private func solvePuzzle () {
-        stopTimer ()
-        isSolved = true
-        SoundManager.shared.playComplete ()
-        PuzzleProgress.shared.markCompleted (puzzle.id)
-        
-        DispatchQueue.main.asyncAfter (deadline: .now () + 0.3) {
-            self.showCelebration = true
-        }
-    }
-    
-    // MARK: - Timer
-    private func startTimer () {
-        startTime = Date ()
-        timer = Timer.publish (every: 1, on: .main, in: .common)
-            .autoconnect ()
-            .sink { [weak self] _ in
-                guard let self else { return }
-                self.elapsedSeconds = Int (Date ().timeIntervalSince (self.startTime))
-            }
-    }
-    
-    func stopTimer () {
-        timer?.cancel ()
-    }
-    
-    var timeString: String {
-        let minutes = elapsedSeconds / 60
-        let seconds = elapsedSeconds % 60
-        return String (format: "%02d:%02d", minutes, seconds)
-    }
-    
-    // MARK: - Row/Col Validation State
+    // MARK: - Completion
     func isRowComplete (_ row: Int) -> Bool {
-        let rowClues = puzzle.rowClues [row]
-        if rowClues.isEmpty {
-            return grid [row].allSatisfy { $0 == .empty }
-        }
-        
-        // Build run-length encoding of current row
-        var currentRuns: [(String, Int)] = []
-        var i = 0
-        while i < puzzle.gridSize {
-            if case .filled (let color) = grid [row][i] {
-                var count = 1
-                while i + count < puzzle.gridSize,
-                      case .filled (let c2) = grid [row][i + count], c2 == color {
-                    count += 1
-                }
-                currentRuns.append ((color, count))
-                i += count
-            } else {
-                i += 1
-            }
-        }
-        
-        guard currentRuns.count == rowClues.count else { return false }
-        return zip (currentRuns, rowClues).allSatisfy { run, clue in
-            run.0 == clue.colorName && run.1 == clue.count
-        }
+        grid.indices.allSatisfy { puzzle.solution[row][$0] == nil || grid[row][$0] == .filled }
     }
-    
+
     func isColComplete (_ col: Int) -> Bool {
-        let colClues = puzzle.colClues [col]
-        let column = (0..<puzzle.gridSize).map { grid [$0][col] }
-        
-        if colClues.isEmpty {
-            return column.allSatisfy { $0 == .empty }
-        }
-        
-        var currentRuns: [(String, Int)] = []
-        var i = 0
-        while i < puzzle.gridSize {
-            if case .filled (let color) = column [i] {
-                var count = 1
-                while i + count < puzzle.gridSize,
-                      case .filled (let c2) = column [i + count], c2 == color {
-                    count += 1
-                }
-                currentRuns.append ((color, count))
-                i += count
-            } else {
-                i += 1
-            }
-        }
-        
-        guard currentRuns.count == colClues.count else { return false }
-        return zip (currentRuns, colClues).allSatisfy { run, clue in
-            run.0 == clue.colorName && run.1 == clue.count
-        }
+        grid.indices.allSatisfy { puzzle.solution[$0][col] == nil || grid[$0][col] == .filled }
     }
-    
-    func resetPuzzle () {
-        grid = Array (repeating: Array (repeating: .empty, count: puzzle.gridSize), count: puzzle.gridSize)
-        livesRemaining = 3
+
+    func remaining (_ color: Character) -> Int {
+        missingCells.filter { puzzle.solution[$0.row][$0.col] == color }.count
+    }
+
+    private func checkSolved () {
+        guard isPlaying, missingCells.isEmpty else { return }
+        isSolved = true
+        progress.recordWin (puzzle.id, stars: stars, time: elapsed)
+        sounds?.playComplete ()
+    }
+
+    // MARK: - Clock
+    func tick () {
+        if isPlaying { elapsed += 1 }
+    }
+
+    // MARK: - Save and restore
+    func save () {
+        guard isPlaying, mistakes > 0 || grid.contains (where: { $0.contains { $0 != .empty } }) else { return }
+        progress.save (SavedGame (
+            cells: String (grid.flatMap { $0 }.map (\.rawValue)),
+            lives: lives, mistakes: mistakes, hintsUsed: hintsUsed, elapsed: elapsed), for: puzzle.id)
+    }
+
+    private func restore () {
+        guard let saved = progress.savedGame (puzzle.id) else { return }
+        let n = puzzle.gridSize
+        let cells = saved.cells.compactMap (CellState.init)
+        // Drop the save if the level's art has changed since it was made.
+        let fits = cells.count == n * n && cells.indices.allSatisfy { i in
+            let answer = puzzle.solution[i / n][i % n]
+            return cells[i] == .empty || (cells[i] == .filled) == (answer != nil)
+        }
+        guard fits, (1...Self.maxLives).contains (saved.lives) else {
+            progress.clearSave (puzzle.id)
+            return
+        }
+        grid = (0..<n).map { Array (cells[$0 * n ..< ($0 + 1) * n]) }
+        lives = saved.lives
+        mistakes = saved.mistakes
+        hintsUsed = saved.hintsUsed
+        elapsed = saved.elapsed
+    }
+
+    func restart () {
+        progress.clearSave (puzzle.id)
+        grid = Self.blankGrid (puzzle.gridSize)
+        lives = Self.maxLives
+        mistakes = 0
+        hintsUsed = 0
+        elapsed = 0
+        isSolved = false
         isGameOver = false
-        mistakeCount = 0
-        startTimer ()
+        wrongCell = nil
+        hintCell = nil
+        strokeStart = nil
+        strokeCell = nil
+        strokeIsHorizontal = nil
+        strokeStopped = false
+        tool = puzzle.colors.first.map (Tool.paint) ?? .mark
+    }
+
+    private static func blankGrid (_ n: Int) -> [[CellState]] {
+        Array (repeating: Array (repeating: .empty, count: n), count: n)
     }
 }

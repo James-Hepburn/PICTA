@@ -1,231 +1,126 @@
 import SwiftUI
 
 struct ContentView: View {
-    @EnvironmentObject var gameData: GameData
-    @EnvironmentObject var progress: PuzzleProgress
-    @State private var animateTitle = true
-    
+    @EnvironmentObject private var gameData: GameData
+    @EnvironmentObject private var progress: PuzzleProgress
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var showSettings = false
+    @State private var showHowTo = false
+    @State private var today = Date ()
+
+    private var daily: NonogramPuzzle { DailyPuzzle.puzzle (for: today, from: gameData.packs) }
+    private var dailyDone: Bool { progress.dailyDays.contains (DailyPuzzle.key (for: today)) }
+    private var solvedCount: Int { gameData.packs.reduce (0) { $0 + progress.completedCount (in: $1) } }
+
     var body: some View {
         NavigationStack {
-            ZStack {
-                backgroundGradient
-                frescoDamage
-                
-                VStack (spacing: 0) {
-                    Spacer ()
-                    titleSection
-                    Spacer ()
-                    
-                    statsRow
-                        .padding (.horizontal, 32)
-                        .padding (.bottom, 40)
-                    
-                    NavigationLink (destination: PackSelectionView ()) {
-                        beginButton
+            GeometryReader { geo in
+                ScrollView {
+                    VStack (spacing: 24) {
+                        Spacer (minLength: 0)
+                        title
+                        hero (side: min (geo.size.height * 0.28, 280))
+                        Spacer (minLength: 0)
+                        buttons
+                        stats
                     }
-                    .padding (.horizontal, 40)
-                    .padding (.bottom, 60)
+                    .padding (.horizontal, 28)
+                    .padding (.vertical, 16)
+                    .frame (maxWidth: 520, minHeight: geo.size.height)
+                    .frame (maxWidth: .infinity)
+                }
+                .scrollBounceBehavior (.basedOnSize)
+            }
+            .background (FrescoBackground ())
+            .toolbar {
+                ToolbarItem (placement: .topBarLeading) {
+                    Button ("How to play", systemImage: "questionmark.circle") { showHowTo = true }
+                }
+                ToolbarItem (placement: .topBarTrailing) {
+                    Button ("Settings", systemImage: "gearshape") { showSettings = true }
                 }
             }
-            .ignoresSafeArea ()
+            .toolbarBackground (.hidden, for: .navigationBar)
+        }
+        .sheet (isPresented: $showSettings) { SettingsView () }
+        .sheet (isPresented: $showHowTo) { HowToPlayView () }
+        .onChange (of: scenePhase) { _, phase in
+            if phase == .active { today = Date () } // the date may have changed overnight
         }
     }
-    
-    // MARK: - Background
-    var backgroundGradient: some View {
-        ZStack {
-            // Base terracotta wall
-            LinearGradient (
-                colors: [
-                    Color (hex: "#8B3A2A"),
-                    Color (hex: "#A0442E"),
-                    Color (hex: "#7A3020"),
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            
-            // Faded plaster overlay
-            LinearGradient (
-                colors: [
-                    Color (hex: "#D4956A").opacity (0.35),
-                    Color.clear,
-                    Color (hex: "#C4845A").opacity (0.2),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            
-            // Pompeii blue wash
-            Ellipse ()
-                .fill (Color (hex: "#2E5D7A").opacity (0.18))
-                .frame (width: 320, height: 400)
-                .blur (radius: 80)
-        }
-    }
-    
-    // Aged fresco cracks and worn patches
-    var frescoDamage: some View {
-        ZStack {
-            // Top left fade
-            LinearGradient (
-                colors: [Color (hex: "#5C1F10").opacity (0.5), Color.clear],
-                startPoint: .topLeading,
-                endPoint: .center
-            )
-            
-            // Bottom right darkening
-            LinearGradient (
-                colors: [Color.clear, Color (hex: "#3D1208").opacity (0.6)],
-                startPoint: .center,
-                endPoint: .bottomTrailing
-            )
-            
-            // Plaster seam
-            Rectangle ()
-                .fill (Color (hex: "#6B2A1A").opacity (0.3))
-                .frame (height: 2)
-                .blur (radius: 3)
-                .frame (maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                .padding (.top, -60)
-        }
-    }
-    
-    // MARK: - Title
-    var titleSection: some View {
-        VStack (spacing: 20) {
-            // Fresco border row
-            HStack (spacing: 0) {
-                frescoBorderLine
-            }
-            .padding (.horizontal, 40)
-            .opacity (animateTitle ? 1 : 0)
-            
-            // Main title
+
+    private var title: some View {
+        VStack (spacing: 12) {
             Text ("PICTA")
-                .font (.system (size: 82, weight: .black, design: .serif))
-                .foregroundStyle (
-                    LinearGradient (
-                        colors: [
-                            Color (hex: "#F5DEB3"),
-                            Color (hex: "#E8C882"),
-                            Color (hex: "#C9A84C"),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .shadow (color: Color (hex: "#3D1208").opacity (0.8), radius: 0, x: 2, y: 3)
-                .shadow (color: Color (hex: "#3D1208").opacity (0.4), radius: 8, x: 0, y: 4)
-                .scaleEffect (animateTitle ? 1 : 0.88)
-                .opacity (animateTitle ? 1 : 0)
-            
-            // Laurel divider
-            HStack (spacing: 8) {
-                Rectangle ()
-                    .fill (Color (hex: "#C9A84C").opacity (0.5))
-                    .frame (height: 1)
-                Image (systemName: "laurel.leading")
-                    .font (.system (size: 14))
-                    .foregroundColor (Color (hex: "#C9A84C").opacity (0.7))
-                Image (systemName: "laurel.trailing")
-                    .font (.system (size: 14))
-                    .foregroundColor (Color (hex: "#C9A84C").opacity (0.7))
-                Rectangle ()
-                    .fill (Color (hex: "#C9A84C").opacity (0.5))
-                    .frame (height: 1)
+                .font (.system (size: 76, weight: .black, design: .serif))
+                .foregroundStyle (Theme.goldGradient)
+                .shadow (color: Theme.umber.opacity (0.9), radius: 0, x: 2, y: 3)
+                .accessibilityAddTraits (.isHeader)
+            Meander ().frame (width: 230)
+            Text ("Uncover the mosaics of ancient Rome")
+                .font (.system (.subheadline, design: .serif))
+                .italic ()
+                .foregroundStyle (Theme.parchment.opacity (0.85))
+        }
+    }
+
+    /// The last picture the player finished, or a helmet for new players.
+    @ViewBuilder
+    private func hero (side: CGFloat) -> some View {
+        if let puzzle = gameData.puzzle (progress.lastCompleted) ?? gameData.puzzle ("legion_04") {
+            MosaicView (puzzle: puzzle)
+                .frame (width: side, height: side)
+                .clipShape (RoundedRectangle (cornerRadius: 10))
+                .padding (7)
+                .overlay (RoundedRectangle (cornerRadius: 15).stroke (Theme.gold, lineWidth: 2))
+                .shadow (color: .black.opacity (0.4), radius: 14, y: 6)
+        }
+    }
+
+    private var buttons: some View {
+        VStack (spacing: 12) {
+            NavigationLink { PackSelectionView () } label: { Text (solvedCount == 0 ? "Begin" : "Play") }
+                .buttonStyle (GoldButtonStyle ())
+                .accessibilityIdentifier ("play")
+
+            NavigationLink { PuzzleScreen (puzzles: [daily], index: 0) } label: {
+                HStack (spacing: 8) {
+                    Image (systemName: dailyDone ? "checkmark.seal.fill" : "calendar")
+                    Text (dailyDone ? "Daily mosaic solved" : "Daily mosaic")
+                    let streak = progress.streak (today: today)
+                    if streak > 0 {
+                        Label ("\(streak)", systemImage: "flame.fill")
+                            .foregroundStyle (Theme.gold)
+                            .accessibilityLabel ("\(streak) day streak")
+                    }
+                }
             }
-            .padding (.horizontal, 50)
-            .opacity (animateTitle ? 1 : 0)
-            
-            // Subtitle
-            Text ("ANCIENT ROME NONOGRAM PUZZLES")
-                .font (.system (size: 11, weight: .bold, design: .monospaced))
-                .foregroundColor (Color (hex: "#F5DEB3").opacity (0.6))
-                .tracking (5)
-                .opacity (animateTitle ? 1 : 0)
+            .buttonStyle (QuietButtonStyle ())
+            .accessibilityIdentifier ("daily")
         }
-        .animation (.easeOut (duration: 1.4), value: animateTitle)
     }
-    
-    // MARK: - Stats
-    var statsRow: some View {
-        let totalPuzzles   = gameData.packs.reduce (0) { $0 + $1.puzzles.count }
-        let completedCount = progress.completedPuzzles.count
-        
-        return HStack (spacing: 0) {
-            statItem (value: "\(gameData.packs.count)", label: "PACKS")
-            statDivider
-            statItem (value: "\(totalPuzzles)", label: "PUZZLES")
-            statDivider
-            statItem (value: "\(completedCount)", label: "SOLVED")
+
+    private var stats: some View {
+        HStack (spacing: 0) {
+            stat ("\(solvedCount)/\(gameData.puzzleCount)", "Solved")
+            stat ("\(progress.records.values.reduce(0) { $0 + $1.stars })", "Stars")
+            stat ("\(progress.streak(today: today))", "Day streak")
         }
-        .padding (.vertical, 18)
-        .background (
-            RoundedRectangle (cornerRadius: 12)
-                .fill (Color (hex: "#3D1208").opacity (0.45))
-                .overlay (
-                    RoundedRectangle (cornerRadius: 12)
-                        .stroke (Color (hex: "#C9A84C").opacity (0.3), lineWidth: 1)
-                )
-        )
-        .opacity (animateTitle ? 1 : 0)
-        .animation (.easeOut (duration: 1.4).delay (0.4), value: animateTitle)
+        .padding (.vertical, 14)
+        .panel ()
     }
-    
-    var statDivider: some View {
-        Rectangle ()
-            .fill (Color (hex: "#C9A84C").opacity (0.25))
-            .frame (width: 1, height: 30)
-    }
-    
-    func statItem (value: String, label: String) -> some View {
-        VStack (spacing: 4) {
+
+    private func stat (_ value: String, _ label: String) -> some View {
+        VStack (spacing: 2) {
             Text (value)
-                .font (.system (size: 26, weight: .bold, design: .serif))
-                .foregroundColor (Color (hex: "#F5DEB3"))
+                .font (.system (.title2, design: .serif, weight: .bold))
+                .foregroundStyle (Theme.parchment)
             Text (label)
-                .font (.system (size: 10, weight: .semibold, design: .monospaced))
-                .foregroundColor (Color (hex: "#F5DEB3").opacity (0.45))
-                .tracking (2)
+                .font (.caption)
+                .foregroundStyle (Theme.parchment.opacity (0.75))
         }
         .frame (maxWidth: .infinity)
-    }
-    
-    // MARK: - Begin Button
-    var beginButton: some View {
-        HStack (spacing: 12) {
-            Image (systemName: "play.fill")
-                .font (.system (size: 15, weight: .bold))
-            Text ("BEGIN")
-                .font (.system (size: 18, weight: .black, design: .monospaced))
-                .tracking (5)
-        }
-        .foregroundColor (Color (hex: "#3D1208"))
-        .frame (maxWidth: .infinity)
-        .frame (height: 58)
-        .background (
-            LinearGradient (
-                colors: [
-                    Color (hex: "#F5DEB3"),
-                    Color (hex: "#C9A84C"),
-                    Color (hex: "#A07830"),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        )
-        .clipShape (RoundedRectangle (cornerRadius: 12))
-        .shadow (color: Color (hex: "#3D1208").opacity (0.5), radius: 12, x: 0, y: 5)
-        .opacity (animateTitle ? 1 : 0)
-        .animation (.easeOut (duration: 1.4).delay (0.6), value: animateTitle)
-    }
-    
-    // MARK: - Helpers
-    var frescoBorderLine: some View {
-        Rectangle ()
-            .fill (Color (hex: "#C9A84C").opacity (0.4))
-            .frame (height: 1)
+        .accessibilityElement (children: .combine)
     }
 }
 

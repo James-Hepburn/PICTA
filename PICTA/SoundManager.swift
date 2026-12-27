@@ -1,45 +1,47 @@
 import AVFoundation
-import AudioToolbox
+import UIKit
 
-class SoundManager {
+final class SoundManager {
     static let shared = SoundManager ()
-    
-    private var correctSound:  SystemSoundID = 0
-    private var wrongSound:    SystemSoundID = 0
-    private var gameOverSound: SystemSoundID = 0
-    private var completePlayer: AVAudioPlayer?
-    
-    init () {
-        correctSound  = loadSound (named: "correct",   ext: "wav")
-        wrongSound    = loadSound (named: "wrong",     ext: "wav")
-        gameOverSound = loadSound (named: "game_over", ext: "wav")
-        loadComplete ()
-    }
-    
-    private func loadSound (named name: String, ext: String) -> SystemSoundID {
-        guard let url = Bundle.main.url (forResource: name, withExtension: ext) else {
-            print ("SoundManager: could not find \(name).\(ext)")
-            return 0
+
+    private var players: [String: AVAudioPlayer] = [:]
+    private let light = UIImpactFeedbackGenerator (style: .light)
+    private let notice = UINotificationFeedbackGenerator ()
+
+    private init () {
+        // Ambient: obey the silent switch and never stop the player's own music.
+        try? AVAudioSession.sharedInstance ().setCategory (.ambient, options: .mixWithOthers)
+        for (name, ext) in [("correct", "wav"), ("wrong", "wav"), ("game_over", "wav"), ("complete", "mp3")] {
+            guard let url = Bundle.main.url (forResource: name, withExtension: ext),
+                  let player = try? AVAudioPlayer (contentsOf: url) else {
+                assertionFailure ("SoundManager: could not load \(name).\(ext)")
+                continue
+            }
+            player.prepareToPlay ()
+            players[name] = player
         }
-        var soundID: SystemSoundID = 0
-        AudioServicesCreateSystemSoundID (url as CFURL, &soundID)
-        return soundID
     }
-    
-    private func loadComplete () {
-        guard let url = Bundle.main.url (forResource: "complete", withExtension: "mp3") else {
-            print ("SoundManager: could not find complete.mp3")
-            return
-        }
-        completePlayer = try? AVAudioPlayer (contentsOf: url)
-        completePlayer?.prepareToPlay ()
+
+    func playCorrect () {
+        play ("correct")
+        if AppSettings.isOn (AppSettings.haptics) { light.impactOccurred () }
     }
-    
-    func playCorrect ()  { AudioServicesPlaySystemSound (correctSound) }
-    func playWrong ()    { AudioServicesPlaySystemSound (wrongSound) }
-    func playGameOver () { AudioServicesPlaySystemSound (gameOverSound) }
+
+    func playWrong () {
+        play ("wrong")
+        if AppSettings.isOn (AppSettings.haptics) { notice.notificationOccurred (.error) }
+    }
+
+    func playGameOver () { play ("game_over") }
+
     func playComplete () {
-        completePlayer?.currentTime = 0
-        completePlayer?.play ()
+        play ("complete")
+        if AppSettings.isOn (AppSettings.haptics) { notice.notificationOccurred (.success) }
+    }
+
+    private func play (_ name: String) {
+        guard AppSettings.isOn (AppSettings.sound), let player = players[name] else { return }
+        player.currentTime = 0
+        player.play ()
     }
 }

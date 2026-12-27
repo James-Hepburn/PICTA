@@ -1,741 +1,145 @@
 import SwiftUI
 import Combine
 
-// MARK: - Global Color Palette
-struct PictaColors {
-    static let map: [String: Color] = [
-        "red":         Color (hex: "#C0392B"),
-        "darkRed":     Color (hex: "#7B241C"),
-        "orange":      Color (hex: "#E67E22"),
-        "yellow":      Color (hex: "#F1C40F"),
-        "gold":        Color (hex: "#D4AC0D"),
-        "green":       Color (hex: "#27AE60"),
-        "darkGreen":   Color (hex: "#1E8449"),
-        "teal":        Color (hex: "#17A589"),
-        "blue":        Color (hex: "#2980B9"),
-        "darkBlue":    Color (hex: "#1A5276"),
-        "purple":      Color (hex: "#8E44AD"),
-        "lightPurple": Color (hex: "#db99f7"),
-        "pink":        Color (hex: "#E91E8C"),
-        "white":       Color (hex: "#F0EAD6"),
-        "cream":       Color (hex: "#FAF0E6"),
-        "lightGray":   Color (hex: "#BDC3C7"),
-        "gray":        Color (hex: "#7F8C8D"),
-        "darkGray":    Color (hex: "#4A4A4A"),
-        "brown":       Color (hex: "#795548"),
-        "tan":         Color (hex: "#C4A882"),
-        "sand":        Color (hex: "#E8D5A3"),
-        "black":       Color (hex: "#1C1C1C"),
-        "maroon":      Color (hex: "#800000"),
-        "silver":      Color (hex: "#C0C0C0"),
-        "bronze":      Color (hex: "#CD7F32"),
-        "peach":       Color (hex: "#FFCDD2"),
+// MARK: - Palette
+/// Puzzle colors. Each one has at least 3:1 contrast against the board (Theme.board).
+enum Palette {
+    static let entries: [(key: Character, name: String, hex: String)] = [
+        ("r", "Red", "DB4A35"),
+        ("o", "Orange", "EE8A3C"),
+        ("y", "Yellow", "F8D24A"),
+        ("u", "Gold", "CC9A2B"),
+        ("g", "Green", "6CC065"),
+        ("G", "Dark green", "2F8A63"),
+        ("t", "Teal", "2FB3AC"),
+        ("b", "Blue", "5AA7E8"),
+        ("B", "Dark blue", "4470BE"),
+        ("p", "Purple", "A565CF"),
+        ("l", "Lilac", "D8B0F2"),
+        ("k", "Pink", "F492B5"),
+        ("w", "White", "F7F2E6"),
+        ("s", "Silver", "AEBACB"),
+        ("i", "Iron", "77828F"),
+        ("n", "Brown", "985D34"),
+        ("a", "Tan", "CE9C62"),
+        ("h", "Sand", "EEDCA8"),
+        ("f", "Skin", "F4BC9A"),
     ]
-}
+    static let order = entries.map (\.key)
+    private static let colors = Dictionary (uniqueKeysWithValues: entries.map { ($0.key, Color (hex: $0.hex)) })
+    private static let names = Dictionary (uniqueKeysWithValues: entries.map { ($0.key, $0.name) })
+    private static let darkKeys: Set<Character> = ["r", "G", "B", "p", "i", "n"]
 
-// MARK: - Color Hex Extension
-extension Color {
-    init (hex: String) {
-        let hex = hex.trimmingCharacters (in: CharacterSet.alphanumerics.inverted)
-        var int: UInt64 = 0
-        Scanner (string: hex).scanHexInt64 (&int)
-        let a, r, g, b: UInt64
-        switch hex.count {
-        case 3:
-            (a, r, g, b) = (255, (int >> 8) * 17, (int >> 4 & 0xF) * 17, (int & 0xF) * 17)
-        case 6:
-            (a, r, g, b) = (255, int >> 16, int >> 8 & 0xFF, int & 0xFF)
-        case 8:
-            (a, r, g, b) = (int >> 24, int >> 16 & 0xFF, int >> 8 & 0xFF, int & 0xFF)
-        default:
-            (a, r, g, b) = (255, 0, 0, 0)
-        }
-        self.init (.sRGB,
-            red: Double (r) / 255,
-            green: Double (g) / 255,
-            blue: Double (b) / 255,
-            opacity: Double (a) / 255)
-    }
+    static func color (_ key: Character) -> Color { colors[key] ?? .clear }
+    static func name (_ key: Character) -> String { names[key] ?? "Unknown" }
+    static func isKnown (_ key: Character) -> Bool { colors[key] != nil }
+    /// Text color that stays readable on top of a palette color.
+    static func ink (on key: Character) -> Color { darkKeys.contains (key) ? .white : Theme.board }
 }
 
 // MARK: - Game Data
-class GameData: ObservableObject {
+final class GameData: ObservableObject {
     static let shared = GameData ()
 
-    @Published var packs: [NonogramPack] = []
+    let packs: [NonogramPack]
+    let puzzleCount: Int
+    private let byID: [String: NonogramPuzzle]
 
-    init () {
-        buildPacks ()
+    private init () {
+        guard let url = Bundle.main.url (forResource: "Levels", withExtension: "txt"),
+              let text = try? String (contentsOf: url, encoding: .utf8) else {
+            fatalError ("Levels.txt is missing from the app bundle")
+        }
+        do {
+            packs = try LevelParser.parse (text)
+        } catch {
+            fatalError ("Levels.txt: \(error)")
+        }
+        let all = packs.flatMap (\.puzzles)
+        puzzleCount = all.count
+        byID = Dictionary (uniqueKeysWithValues: all.map { ($0.id, $0) })
     }
 
-    private func buildPacks () {
-        packs = [
-            buildRomanLegionPack (),
-            buildRomanGodsPack (),
-            buildTheColosseumPack (),
-            buildRomanArchitecturePack (),
-            buildMythsPack (),
-        ]
+    func puzzle (_ id: String?) -> NonogramPuzzle? { id.flatMap { byID[$0] } }
+}
+
+// MARK: - Level Parser
+/// Reads Levels.txt. The format is described at the top of that file.
+enum LevelParser {
+    struct Failure: Error, CustomStringConvertible {
+        let description: String
     }
 
-    // MARK: - Pack 1: Roman Legion
-    private func buildRomanLegionPack () -> NonogramPack {
-        let puzzles: [NonogramPuzzle] = [
-            .build (id: "legion_01", title: "Shield", packID: "legion",
-                solution: [
-                    [nil, "gray", "gray", "gray", nil],
-                    ["gray", "brown", "brown", "brown", "gray"],
-                    ["gray", "brown", "brown", "brown", "gray"],
-                    ["gray", "brown", "brown", "brown", "gray"],
-                    [nil, "gray", "gray", "gray", nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "legion_02", title: "Gladius", packID: "legion",
-                solution: [
-                    [nil, nil, "silver", nil, nil],
-                    [nil, nil,"silver", nil, nil],
-                    [nil, nil, "silver", nil, nil],
-                    [nil, "brown", "brown", "brown", nil],
-                    [nil, nil, "brown", nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "legion_03", title: "Eagle", packID: "legion",
-                solution: [
-                    [nil, nil, "gold", "gold", nil, nil],
-                    [nil, "gold", "gold", "gold", nil, nil],
-                    ["gold", nil, "gold", "gold", nil, "gold"],
-                    ["gold", "gold", "gold", "gold", "gold", "gold"],
-                    ["gold", nil, "gold", "gold", nil, "gold"],
-                    [nil, "gold", "gold", "gold", "gold", nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "legion_04", title: "Galea", packID: "legion",
-                solution: [
-                    [nil, nil, "red", "red", nil, nil],
-                    ["silver", "silver", "red", "red", "silver", "silver"],
-                    ["silver", "silver", "silver", "silver", "silver", "silver"],
-                    ["silver", nil, nil, nil, nil, "silver"],
-                    ["silver", "silver", nil, nil, "silver", "silver"],
-                    [nil, "silver", nil, nil, "silver", nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "legion_05", title: "SPQR Banner", packID: "legion",
-                solution: [
-                    ["red", "red", "red", "red", "red", "red", "red"],
-                    ["red", "red", "gold", "red", "gold", "red", "red"],
-                    ["red", "gold", "red", "red", "red", "gold", "red"],
-                    ["red", "gold", "red", "red", "red", "gold", "red"],
-                    ["red", "gold", "red", "red", "red", "gold", "red"],
-                    ["red", "red", "gold", "gold", "gold", "red", "red"],
-                    ["red", "red", "red", "red", "red", "red", "red"],
-                ], colorMap: PictaColors.map),
-            .build (id: "legion_06", title: "Laurel Wreath", packID: "legion",
-                solution: [
-                    [nil, nil, "green", nil, "green", nil, nil],
-                    [nil, "green", "brown", nil, "brown", "green", nil],
-                    ["green", "brown", nil, nil, nil, "brown", "green"],
-                    ["green", "brown", nil, nil, nil, "brown", "green"],
-                    ["green", "brown", nil, nil, nil, "brown", "green"],
-                    [nil, "green", "brown", "brown", "brown", "green", nil],
-                    [nil, nil, "green", "green", "green", nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "legion_07", title: "Fasces", packID: "legion",
-                solution: [
-                    [nil, nil, "gray", "gray", "gray", "gray", nil, nil],
-                    [nil, "gray", "gray", "gray", "gray", "brown", nil, nil],
-                    [nil, "gray", "gray", "gray", "brown", "brown", nil, nil],
-                    [nil, nil, nil, nil, "brown", "brown", nil, nil],
-                    [nil, nil, nil, nil, "brown", "brown", nil, nil],
-                    [nil, nil, nil, nil, "brown", "brown", nil, nil],
-                    [nil, nil, nil, nil, "brown", "brown", nil, nil],
-                    [nil, nil, nil, nil, "brown", "brown", nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "legion_08", title: "Signum", packID: "legion",
-                solution: [
-                    [nil, "brown", "brown", "brown", "brown", "brown", "brown", nil],
-                    [nil, nil, nil, "brown", "brown", nil, nil, nil],
-                    [nil, nil, "silver", "silver", "silver", "silver", nil, nil],
-                    [nil, nil, "silver", "silver", "silver", "silver", nil, nil],
-                    [nil, nil, nil, "brown", "brown", nil, nil, nil],
-                    [nil, nil, "silver", "silver", "silver", "silver", nil, nil],
-                    [nil, nil, "silver", "silver", "silver", "silver", nil, nil],
-                    [nil, nil, nil, "brown", "brown", nil, nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "legion_09", title: "Catapult", packID: "legion",
-                solution: [
-                    [nil, nil, nil, nil, nil, nil, nil, nil, nil],
-                    ["gray", "gray", nil, nil, nil, nil, nil, nil, nil],
-                    ["gray", "gray", "brown", "brown", "brown", "brown", "brown", "brown", nil],
-                    ["gray", "gray", nil, "brown", nil, "brown", nil, nil, nil],
-                    [nil, nil, nil, "brown", nil, "brown", nil, nil, nil],
-                    [nil, nil, "brown", "brown", nil, "brown", "brown", nil, nil],
-                    ["brown", "brown", "brown", "brown", "brown", "brown", "brown", "brown", "brown"],
-                    [nil, "brown", "brown", nil, nil, nil, "brown", "brown", nil],
-                    [nil, nil, nil, nil, nil, nil, nil, nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "legion_10", title: "Legion Number", packID: "legion",
-                solution: [
-                    ["yellow", nil, "yellow", nil, nil, nil, nil, nil, nil],
-                    [nil, "yellow", nil, nil, nil, nil, nil, nil, nil],
-                    ["yellow", nil, "yellow", nil, nil, nil, nil, nil, nil],
-                    [nil, nil, nil, "orange", "orange", "orange", nil, nil, nil],
-                    [nil, nil, nil, nil, "orange", nil, nil, nil, nil],
-                    [nil, nil, nil, "orange", "orange", "orange", nil, nil, nil],
-                    [nil, nil, nil, nil, nil, nil, "yellow", nil, "yellow"],
-                    [nil, nil, nil, nil, nil, nil, "yellow", nil, "yellow"],
-                    [nil, nil, nil, nil, nil, nil, nil, "yellow", nil],
-                ], colorMap: PictaColors.map),
-        ]
-        return NonogramPack (
-            id: "legion", title: "Roman Legion",
-            icon: "shield.lefthalf.filled",
-            accentColor: Color (hex: "#C0392B"),
-            backgroundColors: [Color (hex: "#1A0A00"), Color (hex: "#3D0C02")],
-            puzzles: puzzles)
+    static func parse (_ text: String) throws -> [NonogramPack] {
+        var packs: [NonogramPack] = []
+        var header: [String] = []
+        var rows: [[Character?]] = []
+
+        func finishLevel () throws {
+            guard !header.isEmpty else { return }
+            let id = header[0]
+            guard !packs.isEmpty else { throw Failure (description: "\(id) comes before any pack") }
+            guard !rows.isEmpty, rows.allSatisfy ({ $0.count == rows.count }) else {
+                throw Failure (description: "\(id) is not square")
+            }
+            packs[packs.count - 1].puzzles.append (NonogramPuzzle (
+                id: id, title: header[1], fact: header[2], packID: packs[packs.count - 1].id, solution: rows))
+            header = []
+            rows = []
+        }
+
+        for raw in text.split (whereSeparator: \.isNewline) {
+            let line = raw.trimmingCharacters (in: .whitespaces)
+            if line.isEmpty || line.hasPrefix ("//") { continue }
+            if line.hasPrefix ("#") {
+                try finishLevel ()
+                let f = try fields (line, 4)
+                packs.append (NonogramPack (id: f[0], title: f[1], icon: f[2], accentColor: Color (hex: f[3]), puzzles: []))
+            } else if line.hasPrefix ("@") {
+                try finishLevel ()
+                header = try fields (line, 3)
+            } else {
+                rows.append (try line.map { char in
+                    if char == "." { return nil }
+                    guard Palette.isKnown (char) else {
+                        throw Failure (description: "\(header.first ?? "?") uses unknown color \(char)")
+                    }
+                    return char
+                })
+            }
+        }
+        try finishLevel ()
+        return packs
     }
-    
-    // MARK: - Pack 2: Roman Gods
-    private func buildRomanGodsPack () -> NonogramPack {
-        let puzzles: [NonogramPuzzle] = [
-            .build (id: "gods_01", title: "Jupiter", packID: "gods",
-                solution: [
-                    [nil, "black", nil, nil, nil, nil],
-                    ["black", "yellow", "black", nil, nil, nil],
-                    ["black", "yellow", "yellow", "black", nil, nil],
-                    [nil, "black", "yellow", "yellow", "black", nil],
-                    [nil, nil, "black", "yellow", "yellow", "black"],
-                    [nil, nil, nil, "black", "black", nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "gods_02", title: "Saturn", packID: "gods",
-                solution: [
-                    ["silver", "silver", "silver", "silver", "silver", nil],
-                    ["silver", nil, nil, nil, "silver", nil],
-                    ["silver", "silver", nil, nil, nil, nil],
-                    [nil, "silver", "silver", "silver", nil, nil],
-                    [nil, nil, "brown", "silver", nil, nil],
-                    [nil, nil, "brown", "brown", nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "gods_03", title: "Vulcan", packID: "gods",
-                solution: [
-                    [nil, nil, nil, "red", "red", "red", nil],
-                    [nil, nil, "red", "orange", "orange", "red", nil],
-                    [nil, "red", "orange", "yellow", "orange", "orange", "red"],
-                    ["red", "orange", "yellow", "yellow", "yellow", "orange", "red"],
-                    ["red", "orange", "orange", "yellow", "yellow", "orange", "red"],
-                    [nil, "red", "orange", "orange", "orange", "red", nil],
-                    [nil, nil, "red", "red", "red", nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "gods_04", title: "Bacchus", packID: "gods",
-                solution: [
-                    [nil, nil, nil, "brown", nil, nil, nil],
-                    ["purple", "purple", "purple", "purple", "purple", "purple", nil],
-                    ["purple", "lightPurple", "lightPurple", "purple", "lightPurple", "purple", "purple"],
-                    ["purple", "lightPurple", "purple", "purple", "purple", "lightPurple", "purple"],
-                    ["purple", "purple", "purple", "lightPurple", "purple", "purple", "purple"],
-                    [nil, "purple", "lightPurple", "lightPurple", "purple", "purple", nil],
-                    [nil, "purple", "purple", "purple", "purple", nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "gods_05", title: "Venus", packID: "gods",
-                solution: [
-                    ["cream", nil, nil, "gold", "gold", nil, nil, "cream"],
-                    ["cream", "cream", nil, nil, nil, nil, "cream", "cream"],
-                    ["cream", "cream", "cream", nil, nil, "cream", "cream", "cream"],
-                    ["cream", "red", "red", nil, nil, "red", "red", "cream"],
-                    [nil, "red", "red", "red", "red", "red", "red", nil],
-                    [nil, "red", "red", "red", "red", "red", "red", nil],
-                    [nil, nil, "red", "red", "red", "red", nil, nil],
-                    [nil, nil, nil, "red", "red", nil, nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "gods_06", title: "Apollo", packID: "gods",
-                solution: [
-                    [nil, "gold", "red", nil, "gray", "red", "gold", nil],
-                    [nil, nil, "gold", nil, "gray", "gold", nil, nil],
-                    [nil, "gold", "gray", nil, "gray", nil, "gold", nil],
-                    ["gold", nil, "gray", nil, "gray", nil, "gray", "gold"],
-                    ["gold", nil, "gray", nil, "gray", nil, "gray", "gold"],
-                    ["gold", nil, "gray", nil, "gray", nil, "gray", "gold"],
-                    [nil, "gold", "gold", "gold", "gold", "gold", "gold", nil],
-                    [nil, nil, "red", "red", "red", "red", nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "gods_07", title: "Diana", packID: "gods",
-                solution: [
-                    [nil, nil, nil, nil, nil, nil, nil, nil, nil],
-                    [nil, nil, nil, "brown", "brown", nil, nil, nil, nil],
-                    [nil, nil, nil, "cream", nil, "brown", nil, nil, nil],
-                    ["black", nil, nil, "cream", nil, "brown", nil, "gray", nil],
-                    ["black", "black", "brown", "cream", "brown", "brown", "brown", "gray", "gray"],
-                    ["black", nil, nil, "cream", nil, "brown", nil, "gray", nil],
-                    [nil, nil, nil, "cream", nil, "brown", nil, nil, nil],
-                    [nil, nil, nil, "brown", "brown", nil, nil, nil, nil],
-                    [nil, nil, nil, nil, nil, nil, nil, nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "gods_08", title: "Pluto", packID: "gods",
-                solution: [
-                    [nil, nil, nil, "black", "black", "black", nil, nil, nil],
-                    [nil, nil, "black", "black", "darkGray", "black", "black", "darkGray", nil],
-                    [nil, nil, "black", "black", "black", "black", "darkGray", "darkGray", "darkGray"],
-                    [nil, nil, "black", "black", "black", "black", nil, nil, nil],
-                    [nil, "black", "black", "black", "black", "black", "black", nil, nil],
-                    ["black", "black", "black", "black", "black", "black", "black", nil, nil],
-                    ["black", "black", "black", "black", "black", "black", "black", nil, nil],
-                    ["black", nil, nil, "darkGray", nil, nil, "darkGray", nil, nil],
-                    [nil, nil, "darkGray", nil, "darkGray", "darkGray", nil, "darkGray", nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "gods_09", title: "Minerva", packID: "gods",
-                solution: [
-                    [nil, "brown", nil, nil, nil, nil, nil, nil, "brown", nil],
-                    [nil, "brown", "brown", nil, nil, nil, nil, "brown", "brown", nil],
-                    ["brown", "brown", "brown", "brown", "brown", "brown", "brown", "brown", "brown", "brown"],
-                    ["brown", "yellow", "yellow", "yellow", "brown", "brown", "yellow", "yellow", "yellow", "brown"],
-                    ["brown", "yellow", "black", "yellow", "brown", "brown", "yellow", "black", "yellow", "brown"],
-                    ["brown", "yellow", "yellow", "yellow", "orange", "orange", "yellow", "yellow", "yellow", "brown"],
-                    ["brown", "brown", "brown", "brown", "orange", "orange", "brown", "brown", "brown", "brown"],
-                    ["brown", "brown", "brown", "brown", "orange", "orange", "brown", "brown", "brown", "brown"],
-                    [nil, "brown", "brown", "brown", "brown", "brown", "brown", "brown", "brown", nil],
-                    [nil, nil, "black", "black", nil, nil, "black", "black", nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "gods_10", title: "Mars", packID: "gods",
-                solution: [
-                    [nil, "orange", "red", "red", "red", "red", "red", nil, nil, nil],
-                    [nil, "orange", "orange", "orange", "orange", "orange", "red", "red", nil, nil],
-                    [nil, "orange", "orange", "orange", "orange", "orange", "orange", "red", "red", nil],
-                    [nil, "orange", "orange", "orange", "orange", "orange", "orange", "orange", "red", "red"],
-                    [nil, "orange", "orange", "orange", "orange", "orange", "orange", "orange", "red", "red"],
-                    [nil, "orange", nil, nil, "orange", nil, nil, "orange", "red", "red"],
-                    [nil, "orange", "orange", nil, nil, nil, "orange", "orange", "red", "red"],
-                    [nil, "orange", "orange", nil, nil, nil, "orange", "red", "red", nil],
-                    [nil, "orange", "orange", nil, nil, nil, "orange", "red", nil, nil],
-                    [nil, "orange", "orange", nil, nil, nil, "orange", "red", "red", nil],
-                ], colorMap: PictaColors.map),
-        ]
-        return NonogramPack (
-            id: "gods", title: "Roman Gods",
-            icon: "bolt.fill",
-            accentColor: Color (hex: "#4A90D9"),
-            backgroundColors: [Color (hex: "#0A0A1A"), Color (hex: "#0D1A3D")],
-            puzzles: puzzles)
+
+    private static func fields (_ line: String, _ count: Int) throws -> [String] {
+        let parts = line.dropFirst ().split (separator: "|").map { $0.trimmingCharacters (in: .whitespaces) }
+        guard parts.count == count else { throw Failure (description: "expected \(count) fields: \(line)") }
+        return parts
     }
-    
-    // MARK: - Pack 3: The Colosseum
-    private func buildTheColosseumPack () -> NonogramPack {
-        let puzzles: [NonogramPuzzle] = [
-            .build (id: "colosseum_01", title: "Trophy", packID: "colosseum",
-                solution: [
-                    ["black", "black", "black", "black", "black", "black", "black"],
-                    ["black", "gold", "gold", "gold", "gold", "gold", "black"],
-                    [nil, "black", "gold", "gold", "gold", "black", nil],
-                    [nil, nil, "black", "gold", "black", nil, nil],
-                    [nil, nil, "black", "gold", "black", nil, nil],
-                    [nil, "black", "gold", "gold", "gold", "black", nil],
-                    [nil, "black", "black", "black", "black", "black", nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "colosseum_02", title: "Spear", packID: "colosseum",
-                solution: [
-                    [nil, nil, nil, nil, nil, "black", "gray"],
-                    [nil, nil, nil, nil, "black", "gray", "black"],
-                    [nil, nil, nil, "black", "brown", "black", nil],
-                    [nil, nil, "black", "brown", "black", nil, nil],
-                    [nil, "black", "brown", "black", nil, nil, nil],
-                    ["black", "brown", "black", nil, nil, nil, nil],
-                    ["brown", "black", nil, nil, nil, nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "colosseum_03", title: "Retiarius", packID: "colosseum",
-                solution: [
-                    ["darkGray", "darkGray", nil, "darkGray", "darkGray", nil, "darkGray", "darkGray"],
-                    [nil, "darkGray", nil, "darkGray", "darkGray", nil, "darkGray", nil],
-                    [nil, "darkGray", nil, "darkGray", "darkGray", nil, "darkGray", nil],
-                    [nil, "darkGray", "darkGray", "darkGray", "darkGray", "darkGray", "darkGray", nil],
-                    [nil, nil, nil, "brown", "brown", nil, nil, nil],
-                    [nil, nil, nil, "brown", "brown", nil, nil, nil],
-                    [nil, nil, nil, "brown", "brown", nil, nil, nil],
-                    [nil, nil, nil, "brown", "brown", nil, nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "colosseum_04", title: "Victory Palm", packID: "colosseum",
-                solution: [
-                    ["darkGreen", nil, "green", nil, nil, nil, nil, nil],
-                    [nil, "darkGreen", "green", nil, nil, nil, nil, nil],
-                    ["green", "green", "darkGreen", nil, "greeen", nil, nil, nil],
-                    [nil, nil, nil, "darkGreen", "green", nil, nil, nil],
-                    [nil, nil, "green", "green", "darkGreeen", nil, "green", nil],
-                    [nil, nil, nil, nil, nil, "darkGreen", "green", nil],
-                    [nil, nil, nil, nil, "green", "green", "darkGreen", nil],
-                    [nil, nil, nil, nil, nil, nil, nil, "darkGreen"],
-                ], colorMap: PictaColors.map),
-            .build (id: "colosseum_05", title: "Skull", packID: "colosseum",
-                solution: [
-                    [nil, "black", "black", "black", "black", "black", "black", "black", nil],
-                    ["black", "black", "cream", "cream", "cream", "cream", "cream", "black", "black"],
-                    ["black", "cream", "cream", "cream", "cream", "cream", "cream", "cream", "black"],
-                    ["black", "cream", "black", "black", "cream", "black", "black", "cream", "black"],
-                    ["black", "cream", "cream", "cream", "cream", "cream", "cream", "cream", "black"],
-                    ["black", "black", "cream", "cream", "black", "cream", "cream", "black", "black"],
-                    [nil, "black", "cream", "cream", "cream", "cream", "cream", "black", nil],
-                    [nil, "black", "cream", "black", "cream", "black", "cream", "black", nil],
-                    [nil, nil, "black", nil, "black", nil, "black", nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "colosseum_06", title: "Broken Sword", packID: "colosseum",
-                solution: [
-                    [nil, nil, nil, "brown", "brown", "brown", nil, nil, nil],
-                    [nil, nil, nil, "brown", "brown", "brown", nil, nil, nil],
-                    [nil, nil, "brown", "brown", "brown", "brown", "brown", nil, nil],
-                    [nil, nil, nil, "gray", "gray", "gray", nil, nil, nil],
-                    [nil, nil, nil, "gray", "gray", "gray", nil, nil, nil],
-                    [nil, nil, nil, "gray", nil, nil, nil, nil, nil],
-                    [nil, nil, nil, "gray", "gray", "gray", nil, nil, nil],
-                    [nil, nil, nil, nil, "gray", "gray", nil, nil, nil],
-                    [nil, nil, nil, "gray", "gray", nil, nil, nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "colosseum_07", title: "Arch", packID: "colosseum",
-                solution: [
-                    ["sand", "sand", "sand", "sand", "sand", "sand", "sand", "sand", "sand", "sand"],
-                    [nil, "sand", "tan", "tan", "sand", "sand", "tan", "tan", "sand", nil],
-                    [nil, "sand", "tan", "tan", "sand", "sand", "tan", "tan", "sand", nil],
-                    [nil, "sand", "tan", "tan", "sand", "sand", "tan", "tan", "sand", nil],
-                    ["sand", "sand", "sand", "sand", "sand", "sand", "sand", "sand", "sand", "sand"],
-                    ["sand", "sand", "sand", "sand", "sand", "sand", "sand", "sand", "sand", "sand"],
-                    [nil, "sand", "tan", "tan", "sand", "sand", "tan", "tan", "sand", nil],
-                    [nil, "sand", "tan", "tan", "sand", "sand", "tan", "tan", "sand", nil],
-                    [nil, "sand", "tan", "tan", "sand", "sand", "tan", "tan", "sand", nil],
-                    ["sand", "sand", "sand", "sand", "sand", "sand", "sand", "sand", "sand", "sand"],
-                ], colorMap: PictaColors.map),
-            .build (id: "colosseum_08", title: "Lion", packID: "colosseum",
-                solution: [
-                    [nil, nil, "brown", "brown", "brown", "brown", "brown", "brown", nil, nil],
-                    [nil, "brown", "brown", "brown", "brown", "brown", "brown", "brown", "brown", nil],
-                    ["brown", "tan", "tan", "brown", "brown", "brown", "brown", "tan", "tan", "brown"],
-                    ["brown", "tan", "brown", "tan", "tan", "tan", "tan", "brown", "tan", "brown"],
-                    ["brown", "brown", "tan", "tan", "tan", "tan", "tan", "tan", "brown", "brown"],
-                    ["brown", "brown", "tan", "black", "tan", "tan", "black", "tan", "brown", "brown"],
-                    ["brown", "brown", "tan", "tan", "black", "black", "tan", "tan", "brown", "brown"],
-                    [nil, "brown", "brown", "tan", "tan", "tan", "tan", "brown", "brown", nil],
-                    [nil, nil, "brown", "brown", "brown", "brown", "brown", "brown", nil, nil],
-                    [nil, nil, nil, "brown", "brown", "brown", "brown", nil, nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "colosseum_09", title: "Emperor's Verdict", packID: "colosseum",
-                solution: [
-                    ["black", "black", "black", "black", "black", "black", "black", "black", "black", "black", "black"],
-                    ["black", "green", "green", "black", "peach", "peach", "peach", "peach", "peach", "peach", "black"],
-                    ["black", "green", "green", "black", "peach", "peach", "peach", "peach", "black", "black", "black"],
-                    ["black", "green", "green", "black", "peach", "peach", "peach", "peach", "peach", "peach", "black"],
-                    ["black", "green", "green", "black", "peach", "peach", "peach", "peach", "black", "black", "black"],
-                    ["black", "green", "green", "black", "peach", "peach", "peach", "peach", "peach", "peach", "black"],
-                    ["black", "green", "green", "black", "peach", "peach", "peach", "peach", "black", "black", "black"],
-                    ["black", "green", "green", "black", "peach", "peach", "peach", "peach", "peach", "peach", "black"],
-                    ["black", "black", "black", "black", "black", "black", "peach", "black", "black", "black", "black"],
-                    [nil, nil, nil, nil, nil, "black", "peach", "black", nil, nil, nil],
-                    [nil, nil, nil, nil, nil, "black", "black", "black", nil, nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "colosseum_10", title: "Rete", packID: "colosseum",
-                solution: [
-                    [nil, "brown", nil, nil, nil, nil, nil, nil, nil, "brown", nil],
-                    ["brown", "brown", "tan", "tan", "tan", "tan", "tan", "tan", "tan", "brown", "brown"],
-                    [nil, "tan", "tan", nil, "tan", nil, "tan", nil, "tan", "tan", nil],
-                    [nil, "tan", nil, "tan", nil, "tan", nil, "tan", nil, "tan", nil],
-                    [nil, "tan", "tan", nil, "tan", nil, "tan", nil, "tan", "tan", nil],
-                    [nil, "tan", nil, "tan", nil, "tan", nil, "tan", nil, "tan", nil],
-                    [nil, "tan", "tan", nil, "tan", nil, "tan", nil, "tan", "tan", nil],
-                    [nil, "tan", nil, "tan", nil, "tan", nil, "tan", nil, "tan", nil],
-                    [nil, "tan", "tan", nil, "tan", nil, "tan", nil, "tan", "tan", nil],
-                    ["brown", "brown", "tan", "tan", "tan", "tan", "tan", "tan", "tan", "brown", "brown"],
-                    [nil, "brown", nil, nil, nil, nil, nil, nil, nil, "brown", nil],
-                ], colorMap: PictaColors.map),
-        ]
-        return NonogramPack (
-            id: "colosseum", title: "The Colosseum",
-            icon: "figure.fencing",
-            accentColor: Color (hex: "#C4A882"),
-            backgroundColors: [Color (hex: "#1A1208"), Color (hex: "#3D2810")],
-            puzzles: puzzles)
+}
+
+// MARK: - Daily Puzzle
+enum DailyPuzzle {
+    private static let prefix = "daily_"
+
+    static func key (for date: Date, calendar: Calendar = .current) -> String {
+        let c = calendar.dateComponents ([.year, .month, .day], from: date)
+        return String (format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
-    
-    
-    // MARK: - Pack 4: Roman Architecture
-    private func buildRomanArchitecturePack () -> NonogramPack {
-        let puzzles: [NonogramPuzzle] = [
-            .build (id: "architecture_01", title: "Pillar", packID: "architecture",
-                solution: [
-                    ["sand", "sand", "sand", "sand", "sand", "sand", "sand", "sand"],
-                    ["sand", nil, "brown", "sand", "brown", "brown", nil, "sand"],
-                    [nil, nil, "brown", "sand", "brown", "sand", nil, nil],
-                    [nil, nil, "brown", "sand", "brown", "sand", nil, nil],
-                    [nil, nil, "brown", "sand", "brown", "sand", nil, nil],
-                    [nil, nil, "brown", "sand", "brown", "sand", nil, nil],
-                    [nil, nil, "brown", "sand", "brown", "sand", nil, nil],
-                    [nil, "brown", "brown", "sand", "brown", "sand", "sand", nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "architecture_02", title: "Mosaic Floor", packID: "architecture",
-                solution: [
-                    [nil, nil, nil, nil, nil, nil, nil, nil],
-                    [nil, "blue", "blue", "blue", "blue", "blue", "blue", nil],
-                    [nil, "blue", "orange", "yellow", "yellow", "orange", "blue", nil],
-                    [nil, "blue", "yellow", "orange", "orange", "yellow", "blue", nil],
-                    [nil, "blue", "yellow", "orange", "orange", "yellow", "blue", nil],
-                    [nil, "blue", "orange", "yellow", "yellow", "orange", "blue", nil],
-                    [nil, "blue", "blue", "blue", "blue", "blue", "blue", nil],
-                    [nil, nil, nil, nil, nil, nil, nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "architecture_03", title: "Hadrian's Wall", packID: "architecture",
-                solution: [
-                    [nil, nil, nil, nil, nil, nil, nil, nil, nil],
-                    [nil, nil, nil, nil, nil, nil, nil, nil, nil],
-                    [nil, nil, nil, nil, nil, nil, nil, nil, nil],
-                    [nil, nil, nil, "gray", "brown", "brown", nil, nil, nil],
-                    [nil, "gray", "brown", "brown", "brown", "gray", "brown", "brown", "gray"],
-                    ["brown", "brown", "brown", "tan", "brown", "brown", "brown", "brown", "brown"],
-                    ["brown", "tan", "brown", "brown", "gray", "brown", "brown", "tan", "brown"],
-                    ["green", "green", "green", "green", "green", "green", "green", "green", "green"],
-                    ["green", "green", "green", "green", "green", "green", "green", "green", "green"],
-                ], colorMap: PictaColors.map),
-            .build (id: "architecture_04", title: "Bridge", packID: "architecture",
-                solution: [
-                    ["gray", "gray", nil, nil, nil, nil, nil, "gray", "gray"],
-                    [nil, "gray", "brown", "brown", "brown", "brown", "brown", "gray", nil],
-                    [nil, "gray", "black", "black", "black", "black", "black", "gray", nil],
-                    [nil, "gray", "brown", "black", "brown", "black", "brown", "gray", nil],
-                    [nil, "gray", "black", "black", "black", "black", "black", "gray", nil],
-                    [nil, "gray", "brown", "brown", "brown", "brown", "brown", "gray", nil],
-                    [nil, "gray", "brown", "brown", nil, "brown", "brown", "gray", nil],
-                    [nil, "gray", "brown", nil, nil, nil, "brown", "gray", nil],
-                    ["gray", "gray", nil, nil, nil, nil, nil, "gray", "gray"],
-                ], colorMap: PictaColors.map),
-            .build (id: "architecture_05", title: "Fountain", packID: "architecture",
-                solution: [
-                    [nil, nil, nil, nil, "blue", "blue", nil, nil, nil, nil],
-                    [nil, nil, nil, "blue", "tan", "tan", "blue", nil, nil, nil],
-                    [nil, nil, "blue", "tan", "tan", "tan", "tan", "blue", nil, nil],
-                    [nil, "blue", nil, nil, "tan", "tan", nil, nil, "blue", nil],
-                    [nil, nil, nil, "tan", "tan", "tan", "tan", nil, nil, nil],
-                    [nil, nil, "tan", "blue", "tan", "tan", "blue", "tan", nil, nil],
-                    [nil, "tan", "blue", "blue", "tan", "tan", "blue", "blue", "tan", nil],
-                    [nil, "tan", "blue", "blue", "tan", "tan", "blue", "blue", "tan", nil],
-                    [nil, nil, "tan", "blue", "blue", "blue", "blue", "tan", nil, nil],
-                    [nil, nil, nil, "tan", "tan", "tan", "tan", nil, nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "architecture_06", title: "Catacomb", packID: "architecture",
-                solution: [
-                    [nil, nil, nil, nil, nil, nil, nil, nil, nil, nil],
-                    [nil, "orange", nil, nil, nil, "orange", nil, nil, "orange", nil],
-                    [nil, "cream", nil, nil, nil, "cream", nil, nil, "cream", nil],
-                    [nil, nil, "brown", "brown", "brown", "brown", "brown", "brown", nil, nil],
-                    [nil, "brown", "brown", "brown", "brown", "brown", "brown", "brown", "brown", nil],
-                    [nil, "brown", "brown", "brown", "brown", "brown", "brown", "brown", "brown", nil],
-                    [nil, nil, "brown", "brown", "brown", "brown", "brown", "brown", nil, nil],
-                    [nil, "cream", nil, nil, "cream", nil, nil, nil, "cream", nil],
-                    [nil, "orange", nil, nil, "orange", nil, nil, nil, "orange", nil],
-                    [nil, nil, nil, nil, nil, nil, nil, nil, nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "architecture_07", title: "Temple", packID: "architecture",
-                solution: [
-                    [nil, nil, nil, "orange", "orange", "orange", "orange", "orange", nil, nil, nil],
-                    [nil, nil, "orange", "orange", "orange", "orange", "orange", "orange", "orange", nil, nil],
-                    [nil, "gray", "gray", "gray", "gray", "gray", "gray", "gray", "gray", "gray", nil],
-                    [nil, nil, "orange", "orange", "orange", "orange", "orange", "orange", "orange", nil, nil],
-                    [nil, nil, nil, "gray", nil, "gray", nil, "gray", nil, nil, nil],
-                    [nil, nil, nil, "gray", nil, "gray", nil, "gray", nil, nil, nil],
-                    [nil, nil, nil, "gray", nil, "gray", nil, "gray", nil, nil, nil],
-                    [nil, nil, nil, "gray", nil, "gray", nil, "gray", nil, nil, nil],
-                    [nil, nil, nil, "gray", nil, "gray", nil, "gray", nil, nil, nil],
-                    [nil, nil, "gray", "gray", "gray", "gray", "gray", "gray", "gray", nil, nil],
-                    [nil, "orange", "orange", "orange", "orange", "orange", "orange", "orange", "orange", "orange", nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "architecture_08", title: "Aqueduct", packID: "architecture",
-                solution: [
-                    [nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil],
-                    [nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil],
-                    [nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil],
-                    [nil, "black", nil, nil, nil, nil, nil, nil, nil, "black", nil],
-                    [nil, "black", "black", "black", "black", "black", "black", "black", "black", "black", nil],
-                    [nil, "black", "orange", "orange", "orange", "orange", "orange", "orange", "orange", "black", nil],
-                    [nil, "black", "orange", "black", "black", "orange", "black", "black", "orange", "black", nil],
-                    [nil, "black", "orange", "black", nil, "orange", "black", nil, "orange", "black", nil],
-                    [nil, "black", "orange", "black", nil, "orange", "black", nil, "orange", "black", nil],
-                    ["blue", "black", "orange", "black", "blue", "orange", "black", "blue", "orange", "black", "blue"],
-                    ["blue", "black", "orange", "black", "blue", "orange", "black", "blue", "orange", "black", "blue"],
-                ], colorMap: PictaColors.map),
-            .build (id: "architecture_09", title: "Roman Dome", packID: "architecture",
-                solution: [
-                    [nil, nil, nil, nil, nil, "cream", "cream", nil, nil, nil, nil, nil],
-                    [nil, nil, nil, nil, nil, "cream", "cream", nil, nil, nil, nil, nil],
-                    [nil, nil, nil, nil, "cream", "cream", "cream", "cream", nil, nil, nil, nil],
-                    [nil, nil, nil, "cream", "cream", "cream", "cream", "cream", "cream", nil, nil, nil],
-                    [nil, nil, "cream", "cream", "cream", "cream", "cream", "cream", "cream", "cream", nil, nil],
-                    [nil, "cream", "cream", "cream", "cream", "cream", "cream", "cream", "cream", "cream", "cream", nil],
-                    [nil, nil, "tan", nil, "tan", nil, nil, "tan", nil, "tan", nil, nil],
-                    [nil, nil, "tan", nil, "tan", nil, nil, "tan", nil, "tan", nil, nil],
-                    [nil, nil, "tan", nil, "tan", nil, nil, "tan", nil, "tan", nil, nil],
-                    [nil, nil, "tan", nil, "tan", nil, nil, "tan", nil, "tan", nil, nil],
-                    [nil, nil, "tan", nil, "tan", nil, nil, "tan", nil, "tan", nil, nil],
-                    [nil, "tan", "tan", "tan", "tan", "tan", "tan", "tan", "tan", "tan", "tan", nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "architecture_10", title: "Bath House", packID: "architecture",
-                solution: [
-                    ["tan", "tan", "tan", "tan", "tan", "tan", "tan", "tan", "tan", "tan", "tan", "tan"],
-                    [nil, nil, "tan", nil, "tan", nil, nil, "tan", nil, "tan", nil, nil],
-                    [nil, nil, "tan", nil, "tan", nil, nil, "tan", nil, "tan", nil, nil],
-                    ["tan", "tan", "tan", "tan", "tan", nil, nil, "tan", "tan", "tan", "tan", "tan"],
-                    [nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil],
-                    [nil, "cream", "cream", "cream", "cream", "cream", "cream", "cream", "cream", "cream", "cream", nil],
-                    [nil, "cream", "blue", "blue", "blue", "blue", "blue", "blue", "blue", "blue", "cream", nil],
-                    [nil, "cream", "blue", "blue", "blue", "blue", "blue", "blue", "blue", "blue", "cream", nil],
-                    [nil, "cream", "blue", "blue", "blue", "blue", "blue", "blue", "blue", "blue", "cream", nil],
-                    [nil, "cream", "blue", "blue", "blue", "blue", "blue", "blue", "blue", "blue", "cream", nil],
-                    [nil, "cream", "blue", "blue", "blue", "blue", "blue", "blue", "blue", "blue", "cream", nil],
-                    [nil, "cream", "cream", "cream", "cream", "cream", "cream", "cream", "cream", "cream", "cream", nil],
-                ], colorMap: PictaColors.map),
-        ]
-        return NonogramPack (
-            id: "architecture", title: "Roman Architecture",
-            icon: "building.columns.fill",
-            accentColor: Color (hex: "#E8D5A3"),
-            backgroundColors: [Color (hex: "#0F0E0A"), Color (hex: "#2A2416")],
-            puzzles: puzzles)
+
+    static func day (fromID id: String) -> String? {
+        id.hasPrefix (prefix) ? String (id.dropFirst (prefix.count)) : nil
     }
-    
-    // MARK: - Pack 5: Myths
-    private func buildMythsPack () -> NonogramPack {
-        let puzzles: [NonogramPuzzle] = [
-            .build (id: "myths_01", title: "Medusa", packID: "myths",
-                solution: [
-                    ["green", nil, nil, "green", nil, "green", nil, nil, "green"],
-                    [nil, "green", nil, "green", nil, "green", nil, "green", nil],
-                    [nil, nil, "green", "green", "green", "green", "green", nil, nil],
-                    ["green", "green", "green", "peach", "peach", "peach", "green", "green", "green"],
-                    [nil, nil, "green", "peach", "peach", "peach", "green", nil, nil],
-                    [nil, "green", nil, "peach", "peach", "peach", nil, "green", nil],
-                    ["green", nil, nil, nil, "peach", nil, nil, nil, "green"],
-                    [nil, nil, "peach", "peach", "peach", "peach", "peach", nil, nil],
-                    [nil, "peach", "peach", "peach", "peach", "peach", "peach", "peach", nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "myths_02", title: "Minotaur", packID: "myths",
-                solution: [
-                    ["cream", "cream", nil, nil, nil, nil, nil, "cream", "cream"],
-                    ["cream", "cream", "cream", nil, nil, nil, "cream", "cream", "cream"],
-                    ["cream", "cream", "cream", "cream", "brown", "cream", "cream", "cream", "cream"],
-                    [nil, "brown", "brown", "brown", "brown", "brown", "brown", "brown", nil],
-                    [nil, "brown", "red", "brown", "brown", "brown", "red", "brown", nil],
-                    [nil, "brown", "brown", "brown", "brown", "brown", "brown", "brown", nil],
-                    [nil, "brown", "brown", "brown", "brown", "brown", "brown", "brown", nil],
-                    [nil, "brown", "brown", "black", "brown", "black", "brown", "brown", nil],
-                    [nil, nil, "brown", "brown", "brown", "brown", "brown", nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "myths_03", title: "Cyclops", packID: "myths",
-                solution: [
-                    [nil, nil, nil, nil, nil, nil, nil, nil, nil, nil],
-                    [nil, nil, nil, "black", "black", "black", "black", nil, nil, nil],
-                    [nil, nil, "black", "peach", "peach", "peach", "peach", "black", nil, nil],
-                    [nil, "black", "black", "peach", "cream", "cream", "peach", "black", "black", nil],
-                    ["black", "peach", "black", "peach", "cream", "cream", "peach", "black", "peach", "black"],
-                    [nil, "black", "black", "peach", "peach", "peach", "peach", "black", "black", nil],
-                    [nil, nil, "black", "peach", "black", "black", "peach", "black", nil, nil],
-                    [nil, nil, "black", "peach", "peach", "peach", "peach", "black", nil, nil],
-                    [nil, nil, nil, "black", "black", "black", "black", nil, nil, nil],
-                    [nil, nil, nil, nil, nil, nil, nil, nil, nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "myths_04", title: "Satyr", packID: "myths",
-                solution: [
-                    ["black", nil, nil, nil, nil, nil, nil, nil, nil, "black"],
-                    ["black", "black", nil, nil, nil, nil, nil, nil, "black", "black"],
-                    [nil, "black", "black", "peach", "peach", "peach", "peach", "black", "black", nil],
-                    [nil, "black", "peach", "peach", "peach", "peach", "peach", "peach", "black", nil],
-                    [nil, nil, "peach", "red", "peach", "peach", "red", "peach", nil, nil],
-                    [nil, nil, "peach", "peach", "peach", "peach", "peach", "peach", nil, nil],
-                    [nil, "black", "black", "peach", "black", "black", "peach", "black", "black", nil],
-                    [nil, "black", "black", "peach", "peach", "peach", "peach", "black", "black", nil],
-                    [nil, nil, "black", "black", "black", "black", "black", "black", nil, nil],
-                    [nil, nil, nil, "black", "black", "black", "black", nil, nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "myths_05", title: "Pegasus", packID: "myths",
-                solution: [
-                    [nil, nil, nil, nil, nil, nil, nil, "black", nil, nil, nil],
-                    [nil, nil, nil, nil, nil, nil, "black", "blue", "black", "black", nil],
-                    [nil, nil, nil, nil, "black", "black", "blue", "blue", "black", "darkBlue", "black"],
-                    [nil, nil, nil, "black", "blue", "blue", "blue", "blue", "black", "darkBlue", "black"],
-                    [nil, nil, "black", "blue", "blue", "black", "blue", "blue", "black", "darkBlue", "black"],
-                    [nil, "black", "blue", "blue", "blue", "blue", "blue", "black", "darkBlue", "darkBlue", "black"],
-                    [nil, "black", "blue", "blue", "blue", "blue", "blue", "black", "darkBlue", "darkBlue", "black"],
-                    ["black", "blue", "blue", "blue", "blue", "blue", "black", "black", "darkBlue", "darkBlue", "black"],
-                    ["black", "blue", "blue", "blue", "black", "black", "blue", "black", "darkBlue", "darkBlue", "black"],
-                    [nil, "black", "black", "black", nil, "black", "blue", "black", "black", "darkBlue", "black"],
-                    [nil, nil, nil, nil, nil, "black", "blue", "blue", "black", "black", "black"],
-                ], colorMap: PictaColors.map),
-            .build (id: "myths_06", title: "Centaur", packID: "myths",
-                solution: [
-                    [nil, nil, nil, nil, nil, "peach", "peach", "peach", nil, nil, nil],
-                    [nil, nil, nil, nil, nil, "peach", "peach", "peach", nil, nil, nil],
-                    [nil, nil, nil, nil, nil, nil, "peach", nil, nil, nil, nil],
-                    [nil, nil, nil, "peach", "peach", "peach", "peach", "peach", "peach", "peach", nil],
-                    [nil, nil, nil, nil, nil, "peach", "peach", "peach", nil, nil, nil],
-                    [nil, nil, nil, nil, nil, "peach", "peach", "peach", nil, nil, nil],
-                    [nil, "black", "brown", "brown", "brown", "brown", "brown", "brown", nil, nil, nil],
-                    ["black", "black", "brown", "brown", "brown", "brown", "brown", "brown", nil, nil, nil],
-                    ["black", nil, "brown", "brown", "brown", "brown", "brown", "brown", nil, nil, nil],
-                    [nil, nil, "brown", nil, nil, nil, nil, "brown", nil, nil, nil],
-                    [nil, nil, "brown", nil, nil, nil, nil, "brown", nil, nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "myths_07", title: "Hydra Head", packID: "myths",
-                solution: [
-                    [nil, "black", "black", "black", "black", nil, nil, nil, nil, nil, nil, nil],
-                    ["black", "gray", "gray", "gray", "gray", "black", "black", nil, nil, nil, nil, nil],
-                    [nil, "black", "black", "gray", "gray", "gray", "gray", "black", nil, nil, nil, nil],
-                    [nil, nil, nil, "black", "gray", "gray", "gray", "gray", "black", nil, nil, nil],
-                    [nil, nil, nil, "black", "gray", "gray", "gray", "gray", "gray", "black", nil, nil],
-                    ["black", "black", "black", "gray", "gray", "gray", "gray", "red", "gray", "black", nil, nil],
-                    ["gray", "gray", "black", "black", "gray", "gray", "gray", "gray", "gray", "black", nil, nil],
-                    ["gray", "gray", "gray", "gray", "black", "gray", "gray", "gray", "gray", "black", nil, nil],
-                    ["gray", "gray", "gray", "gray", "black", "black", "black", "gray", "gray", "gray", "black", nil],
-                    ["gray", "gray", "black", "black", nil, nil, nil, "black", "gray", "gray", "black", nil],
-                    ["gray", "black", nil, nil, nil, nil, nil, nil, "black", "black", nil, nil],
-                    ["gray", "black", nil, nil, nil, nil, nil, nil, nil, nil, nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "myths_08", title: "Harpy", packID: "myths",
-                solution: [
-                    [nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil],
-                    [nil, nil, "green", "green", "green", "green", "green", "green", "green", nil, nil, nil],
-                    [nil, nil, "green", "peach", "peach", "peach", "peach", "peach", "green", nil, nil, nil],
-                    [nil, nil, "green", "peach", "black", "peach", "black", "peach", "green", nil, nil, nil],
-                    [nil, nil, "green", "peach", "peach", "peach", "peach", "peach", "green", nil, nil, "cream"],
-                    [nil, nil, "green", "peach", "peach", "peach", "peach", "peach", "green", nil, "cream", "cream"],
-                    ["cream", "cream", nil, nil, "peach", "peach", "peach", nil, nil, "cream", "cream", "cream"],
-                    ["cream", "cream", "cream", "cream", "peach", "peach", "peach", "cream", "cream", "cream", "cream", "cream"],
-                    ["cream", "cream", "cream", "cream", "cream", "cream", "cream", "cream", "cream", "cream", "cream", "cream"],
-                    [nil, nil, "cream", "cream", "cream", "cream", "cream", "cream", "cream", nil, nil, nil],
-                    [nil, nil, nil, "cream", "cream", "cream", "cream", "cream", nil, nil, nil, nil],
-                    [nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "myths_09", title: "Cerberus Head", packID: "myths",
-                solution: [
-                    [nil, nil, "black", "black", nil, "black", "black", "black", nil, "black", "black", nil, nil],
-                    [nil, "black", "gray", "gray", "black", "gray", "gray", "gray", "black", "gray", "gray", "black", nil],
-                    ["black", "gray", "gray", "gray", "gray", "gray", "gray", "gray", "gray", "gray", "gray", "gray", "black"],
-                    ["black", "gray", "gray", "red", "red", "gray", "gray", "gray", "red", "red", "gray", "gray", "black"],
-                    ["black", "gray", "gray", "red", "red", "gray", "gray", "gray", "red", "red", "gray", "gray", "black"],
-                    ["black", "gray", "gray", "gray", "gray", "gray", "gray", "gray", "gray", "gray", "gray", "gray", "black"],
-                    ["black", "gray", "gray", "black", "gray", "gray", "gray", "gray", "gray", "black", "gray", "gray", "black"],
-                    [nil, "black", "gray", "black", "gray", "black", "black", "black", "gray", "black", "gray", "black", nil],
-                    [nil, nil, "black", "black", "gray", "gray", "black", "gray", "gray", "black", "black", nil, nil],
-                    [nil, nil, nil, "black", "gray", "gray", "gray", "gray", "gray", "black", nil, nil, nil],
-                    [nil, nil, nil, "black", "gray", "black", "black", "black", "gray", "black", nil, nil, nil],
-                    [nil, nil, nil, "black", "black", "gray", "gray", "gray", "black", "black", nil, nil, nil],
-                    [nil, nil, nil, nil, "black", "black", "black", "black", "black", nil, nil, nil, nil],
-                ], colorMap: PictaColors.map),
-            .build (id: "myths_10", title: "Griffin", packID: "myths",
-                solution: [
-                    [nil, nil, nil, nil, "cream", "cream", "cream", "cream", "cream", "cream", "cream", "cream", "cream"],
-                    ["cream", "cream", nil, nil, nil, "cream", "brown", "brown", "cream", "brown", "brown", "cream", nil],
-                    ["cream", "cream", "cream", nil, nil, nil, "brown", "brown", "brown", "brown", "brown", nil, nil],
-                    [nil, "cream", "cream", "cream", nil, nil, "brown", "brown", "brown", "brown", "brown", nil, nil],
-                    [nil, nil, "cream", "cream", "cream", nil, nil, "brown", "brown", "brown", nil, nil, nil],
-                    ["brown", "brown", "brown", "brown", "cream", "brown", "brown", "brown", "brown", "brown", nil, nil, nil],
-                    ["brown", "brown", "brown", "brown", "brown", "brown", "brown", "brown", "brown", "brown", nil, nil, nil],
-                    ["brown", nil, "brown", "brown", "brown", "brown", "brown", "brown", "brown", "brown", nil, nil, nil],
-                    ["cream", nil, nil, "brown", nil, nil, nil, nil, "brown", nil, nil, nil, nil],
-                    ["cream", nil, nil, "brown", nil, nil, nil, nil, "brown", nil, nil, nil, nil],
-                    [nil, nil, "brown", "brown", nil, nil, nil, "brown", "brown", nil, nil, nil, nil],
-                    [nil, nil, "brown", nil, nil, nil, nil, "brown", nil, nil, nil, nil, nil],
-                    [nil, nil, "gray", "gray", nil, nil, nil, "gray", "gray", nil, nil, nil, nil],
-                ], colorMap: PictaColors.map),
-        ]
-        return NonogramPack (
-            id: "myths", title: "Myths",
-            icon: "lizard.fill",
-            accentColor: Color (hex: "#27AE60"),
-            backgroundColors: [Color (hex: "#0A0F0A"), Color (hex: "#0D2410")],
-            puzzles: puzzles)
+
+    /// One mirrored puzzle per date. Everyone gets the same one, and none repeats until all have been used.
+    static func puzzle (for date: Date = Date (), from packs: [NonogramPack], calendar: Calendar = .current) -> NonogramPuzzle {
+        let all = packs.flatMap (\.puzzles).filter { $0.gridSize >= 8 }
+        let day = calendar.ordinality (of: .day, in: .era, for: date) ?? 0
+        var step = 37 // must share no factor with the count, so every puzzle gets a turn
+        while gcd (step, all.count) != 1 { step += 1 }
+        return all[(day * step) % all.count].mirrored (id: prefix + key (for: date, calendar: calendar))
     }
+
+    private static func gcd (_ a: Int, _ b: Int) -> Int { b == 0 ? a : gcd (b, a % b) }
 }
