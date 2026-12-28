@@ -42,8 +42,6 @@ final class GameData: ObservableObject {
     static let shared = GameData ()
 
     let packs: [NonogramPack]
-    /// The daily mosaic comes from these, so everyone gets the same one.
-    let freePacks: [NonogramPack]
     private let byID: [String: NonogramPuzzle]
 
     private init () {
@@ -57,7 +55,6 @@ final class GameData: ObservableObject {
             fatalError ("Levels.txt: \(error)")
         }
         let all = packs.flatMap (\.puzzles)
-        freePacks = packs.filter { $0.productID == nil }
         byID = Dictionary (uniqueKeysWithValues: all.map { ($0.id, $0) })
     }
 
@@ -94,12 +91,11 @@ enum LevelParser {
             if line.isEmpty || line.hasPrefix ("//") { continue }
             if line.hasPrefix ("#") {
                 try finishLevel ()
-                let f = try fields (line, 4...5)
-                packs.append (NonogramPack (id: f[0], title: f[1], icon: f[2], accentColor: Color (hex: f[3]),
-                                            productID: f.count == 5 ? f[4] : nil, puzzles: []))
+                let f = try fields (line, 4)
+                packs.append (NonogramPack (id: f[0], title: f[1], icon: f[2], accentColor: Color (hex: f[3]), puzzles: []))
             } else if line.hasPrefix ("@") {
                 try finishLevel ()
-                header = try fields (line, 3...3)
+                header = try fields (line, 3)
             } else {
                 rows.append (try line.map { char in
                     if char == "." { return nil }
@@ -114,9 +110,9 @@ enum LevelParser {
         return packs
     }
 
-    private static func fields (_ line: String, _ count: ClosedRange<Int>) throws -> [String] {
+    private static func fields (_ line: String, _ count: Int) throws -> [String] {
         let parts = line.dropFirst ().split (separator: "|").map { $0.trimmingCharacters (in: .whitespaces) }
-        guard count.contains (parts.count) else { throw Failure (description: "wrong number of fields: \(line)") }
+        guard parts.count == count else { throw Failure (description: "wrong number of fields: \(line)") }
         return parts
     }
 }
@@ -125,7 +121,14 @@ enum LevelParser {
 enum DailyPuzzle {
     private static let prefix = "daily_"
 
-    static func key (for date: Date, calendar: Calendar = .current) -> String {
+    /// Always Gregorian. A phone set to the Japanese or Buddhist calendar would count the days differently.
+    static var calendar: Calendar {
+        var calendar = Calendar (identifier: .gregorian)
+        calendar.timeZone = .current
+        return calendar
+    }
+
+    static func key (for date: Date, calendar: Calendar = calendar) -> String {
         let c = calendar.dateComponents ([.year, .month, .day], from: date)
         return String (format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
@@ -135,7 +138,7 @@ enum DailyPuzzle {
     }
 
     /// One mirrored puzzle per date. Everyone gets the same one, and none repeats until all have been used.
-    static func puzzle (for date: Date = Date (), from packs: [NonogramPack], calendar: Calendar = .current) -> NonogramPuzzle {
+    static func puzzle (for date: Date = Date (), from packs: [NonogramPack], calendar: Calendar = calendar) -> NonogramPuzzle {
         let all = packs.flatMap (\.puzzles).filter { $0.gridSize >= 8 }
         let day = calendar.ordinality (of: .day, in: .era, for: date) ?? 0
         var step = 37 // must share no factor with the count, so every puzzle gets a turn

@@ -15,7 +15,6 @@
    </TestAction>
    <LaunchAction buildConfiguration = "Debug" selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle = "0" useCustomWorkingDirectory = "NO" ignoresPersistentStateOnLaunch = "NO" debugDocumentVersioning = "YES" debugServiceExtension = "internal" allowLocationSimulation = "YES">
       <BuildableProductRunnable runnableDebuggingMode = "0"><BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "2C31F5CF2F5D1113000AE8D9" BuildableName = "PICTA.app" BlueprintName = "PICTA" ReferencedContainer = "container:PICTA.xcodeproj"></BuildableReference></BuildableProductRunnable>
-      <StoreKitConfigurationFileReference identifier = "../../PICTA.storekit"></StoreKitConfigurationFileReference>
    </LaunchAction>
    <ProfileAction buildConfiguration = "Release" shouldUseLaunchSchemeArgsEnv = "YES" savedToolIdentifier = "" useCustomWorkingDirectory = "NO" debugDocumentVersioning = "YES">
       <BuildableProductRunnable runnableDebuggingMode = "0"><BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "2C31F5CF2F5D1113000AE8D9" BuildableName = "PICTA.app" BlueprintName = "PICTA" ReferencedContainer = "container:PICTA.xcodeproj"></BuildableReference></BuildableProductRunnable>

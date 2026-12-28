@@ -1,5 +1,3 @@
-import StoreKit
-import StoreKitTest
 import XCTest
 @testable import PICTA
 
@@ -29,9 +27,8 @@ final class LevelTests: XCTestCase {
     }
 
     func testLevelsAreWellFormed () {
-        XCTAssertEqual (GameData.shared.packs.count, 12)
-        XCTAssertEqual (GameData.shared.freePacks.flatMap (\.puzzles).count, 100)
-        XCTAssertEqual (puzzles.count, 124)
+        XCTAssertEqual (GameData.shared.packs.count, 10)
+        XCTAssertEqual (puzzles.count, 100)
         XCTAssertEqual (Set (puzzles.map (\.id)).count, puzzles.count, "duplicate ID")
         for puzzle in puzzles {
             XCTAssertFalse (puzzle.fact.isEmpty, puzzle.id)
@@ -60,10 +57,15 @@ final class LevelTests: XCTestCase {
     }
 
     func testDailyDoesNotRepeatUntilAllAreUsed () {
-        let packs = GameData.shared.freePacks
+        let packs = GameData.shared.packs
         let count = packs.flatMap (\.puzzles).filter { $0.gridSize >= 8 }.count
         let titles = (0..<count).map { DailyPuzzle.puzzle (for: Date (timeIntervalSince1970: 1_800_000_000 + Double ($0) * 86_400), from: packs, calendar: utc).title }
         XCTAssertEqual (Set (titles).count, count)
+    }
+
+    func testDaysAreCountedInTheGregorianCalendar () {
+        XCTAssertEqual (DailyPuzzle.calendar.identifier, .gregorian)
+        XCTAssertEqual (DailyPuzzle.calendar.timeZone, .current)
     }
 }
 
@@ -354,10 +356,9 @@ final class SharingTests: XCTestCase {
         XCTAssertLessThanOrEqual (Achievement.all.reduce (0) { $0 + $1.points }, 1000)
     }
 
-    /// "Pride of Rome" must not need a purchase.
-    func testAllFreeLevelsEarnTheTopAchievement () {
+    func testAllLevelsEarnTheTopAchievement () {
         let progress = device ("PICTA.a")
-        for puzzle in GameData.shared.freePacks.flatMap (\.puzzles) { progress.recordWin (puzzle.id, stars: 3, time: 60) }
+        for puzzle in GameData.shared.packs.flatMap (\.puzzles) { progress.recordWin (puzzle.id, stars: 3, time: 60) }
         XCTAssertEqual (Achievement.all.filter { !$0.isEarned (progress) && !["streak_7", "daily_1", "daily_30"].contains ($0.id) }.map (\.id), [])
     }
 
@@ -371,51 +372,6 @@ final class SharingTests: XCTestCase {
         }
         XCTAssertEqual (win (), ["first_mosaic", "flawless_1"])
         XCTAssertEqual (win (), [])
-    }
-}
-
-// MARK: - Store
-@MainActor
-final class StoreTests: XCTestCase {
-    func testBuyKeepAndRefund () async throws {
-        let file = URL (filePath: #filePath).deletingLastPathComponent ().deletingLastPathComponent ().appending (path: "PICTA.storekit")
-        let session = try SKTestSession (contentsOf: file)
-        session.resetToDefaultState ()
-        session.clearTransactions ()
-        session.disableDialogs = true
-        defer { session.clearTransactions () }
-
-        let defaults = UserDefaults (suiteName: "PICTA.store")!
-        defaults.removePersistentDomain (forName: "PICTA.store")
-        let ids = GameData.shared.packs.compactMap (\.productID)
-        XCTAssertEqual (ids.count, 2)
-        let egypt = GameData.shared.packs [10], greece = GameData.shared.packs [11]
-        let store = Store (productIDs: ids, defaults: defaults)
-        XCTAssertTrue (store.isUnlocked (GameData.shared.packs [0]))
-        XCTAssertFalse (store.isListed (egypt), "a pack that can't be sold must stay hidden")
-        XCTAssertEqual (store.playable (egypt).count, 1)
-
-        await store.loadProductsPatiently ()
-        XCTAssertEqual (store.products.count, 2, "IDs in Levels.txt and PICTA.storekit differ")
-        await store.buy (try XCTUnwrap (store.product (for: egypt)))
-        XCTAssertNil (store.message)
-        XCTAssertTrue (store.isUnlocked (egypt))
-        XCTAssertFalse (store.isUnlocked (greece))
-        XCTAssertEqual (store.playable (egypt).count, 12)
-
-        let offline = Store (productIDs: ids, defaults: defaults)
-        XCTAssertTrue (offline.isUnlocked (egypt), "must open without a connection")
-
-        let fresh = Store (productIDs: ids, defaults: UserDefaults (suiteName: "PICTA.store2")!)
-        await fresh.refreshOwned ()
-        XCTAssertTrue (fresh.isUnlocked (egypt), "another device must get the purchase")
-
-        try session.refundTransaction (identifier: UInt (try XCTUnwrap (session.allTransactions ().first).identifier))
-        for _ in 0..<20 where store.isUnlocked (egypt) {
-            try await Task.sleep (for: .milliseconds (250))
-            await store.refreshOwned ()
-        }
-        XCTAssertFalse (store.isUnlocked (egypt), "a refund must lock the pack")
     }
 }
 

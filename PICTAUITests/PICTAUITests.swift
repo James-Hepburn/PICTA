@@ -1,4 +1,3 @@
-import StoreKitTest
 import XCTest
 
 /// Plays through the real app: solve a level, leave and resume one, lose one.
@@ -122,37 +121,58 @@ final class PICTAUITests: XCTestCase {
     }
 
     @MainActor
-    func testUnlockAPack () throws {
-        let file = URL (filePath: #filePath).deletingLastPathComponent ().deletingLastPathComponent ().appending (path: "PICTA.storekit")
-        let session = try SKTestSession (contentsOf: file)
-        session.resetToDefaultState ()
-        session.clearTransactions ()
-        session.disableDialogs = true
-        defer { session.clearTransactions () }
-
+    func testMenus () {
         app.launch ()
         app.buttons ["Achievements"].tap ()
         XCTAssertTrue (app.staticTexts ["Achievements"].waitForExistence (timeout: 5))
         snap ("12 Achievements")
         app.buttons ["Done"].tap ()
 
-        app.buttons ["play"].tap ()
-        let egypt = app.descendants (matching: .any) ["pack_egypt"].firstMatch
-        for _ in 0..<15 where !(egypt.exists && egypt.isHittable) { app.swipeUp () } // the store may need a few seconds
-        XCTAssertTrue (egypt.waitForExistence (timeout: 10))
-        snap ("13 Packs for sale")
-        egypt.tap ()
-        let second = app.descendants (matching: .any) ["level_egypt_02"].firstMatch
-        XCTAssertTrue (second.waitForExistence (timeout: 5))
-        XCTAssertFalse (second.isEnabled)
-        snap ("14 Locked pack")
+        app.buttons ["Settings"].tap ()
+        let support = app.descendants (matching: .any) ["Support"].firstMatch
+        for _ in 0..<4 where !(support.exists && support.isHittable) { app.swipeUp () }
+        XCTAssertTrue (support.isHittable)
+        XCTAssertTrue (app.descendants (matching: .any) ["Privacy Policy"].firstMatch.isHittable)
+        snap ("13 Settings")
+        app.buttons ["Done"].tap ()
 
-        app.buttons ["unlock"].tap ()
-        XCTAssertTrue (app.buttons ["unlock"].waitForNonExistence (timeout: 15))
-        XCTAssertTrue (second.isEnabled)
-        snap ("15 Unlocked pack")
-        second.tap ()
-        XCTAssertTrue (app.buttons ["mark"].waitForExistence (timeout: 5))
+        app.buttons ["play"].tap ()
+        let last = app.descendants (matching: .any) ["pack_treasures"].firstMatch
+        for _ in 0..<6 where !(last.exists && last.isHittable) { app.swipeUp () }
+        XCTAssertTrue (last.isHittable)
+        snap ("14 Last collections")
+        last.tap ()
+        XCTAssertTrue (app.descendants (matching: .any) ["level_treasures_02"].firstMatch.waitForExistence (timeout: 5))
+        snap ("15 Treasures")
+    }
+
+    /// iOS hides "Save Image" unless the app says why it saves pictures.
+    @MainActor
+    func testShareAndSaveAMosaic () {
+        app.launch ()
+        open (pack: "legion", level: "legion_01")
+        app.buttons ["color_r"].tap ()
+        drag (cell (0, 1), cell (0, 3))
+        drag (cell (4, 1), cell (4, 3))
+        for col in [0, 1, 3, 4] { drag (cell (1, col), cell (3, col)) }
+        app.buttons ["color_y"].tap ()
+        drag (cell (1, 2), cell (3, 2))
+        let share = app.buttons ["Share mosaic"]
+        XCTAssertTrue (share.waitForExistence (timeout: 10))
+        for _ in 0..<4 where !share.isHittable { app.swipeUp () }
+        share.tap ()
+        sleep (4)
+        snap ("16 Share")
+        let more = app.descendants (matching: .any) ["View More"].firstMatch // newer versions of iOS fold the list
+        if more.exists { more.tap (); sleep (2) }
+        let save = app.descendants (matching: .any) ["Save Image"].firstMatch
+        XCTAssertTrue (save.waitForExistence (timeout: 5))
+        snap ("16 Share options")
+        save.tap ()
+        let allow = XCUIApplication (bundleIdentifier: "com.apple.springboard").buttons ["Allow"].firstMatch
+        if allow.waitForExistence (timeout: 5) { snap ("17 Permission"); allow.tap () }
+        sleep (2)
+        XCTAssertEqual (app.state, .runningForeground)
     }
 
     @MainActor

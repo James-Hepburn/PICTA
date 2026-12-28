@@ -72,6 +72,5 @@ struct NonogramPack: Identifiable {
     let title: String
     let icon: String // SF Symbol
     let accentColor: Color
-    var productID: String? = nil // set for paid packs
     var puzzles: [NonogramPuzzle]
 }

@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 SIZES = {"iphone": (1206, 2622), "ipad": (2064, 2752)}
 HEADLINES = {
     "1 board": "Solve the clues.\nReveal the mosaic.",
-    "2 solved": "100 free levels.\nNo guessing. No ads.",
+    "2 solved": "100 levels.\nNo guessing. No ads.",
     "3 zoom": "Zoom in close.\nThe clues stay in view.",
     "4 collections": "Ten collections\nof Roman history",
     "5 gallery": "Build your own\nmosaic gallery",

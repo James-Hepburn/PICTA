@@ -27,7 +27,7 @@ struct Achievement: Identifiable {
         Achievement (id: "solve_50", title: "Mosaicist", detail: "Solve 50 levels.",
                      icon: "paintpalette.fill", points: 50, goal: 50) { p, _ in p.completedPuzzles.count },
         Achievement (id: "solve_all", title: "Pride of Rome", detail: "Solve all 100 Roman levels.",
-                     icon: "crown.fill", points: 100, goal: 100) { p, d in d.freePacks.reduce (0) { $0 + p.completedCount (in: $1) } },
+                     icon: "crown.fill", points: 100, goal: 100) { p, d in d.packs.reduce (0) { $0 + p.completedCount (in: $1) } },
         Achievement (id: "collection_1", title: "Collector", detail: "Finish a collection.",
                      icon: "checkmark.seal.fill", points: 30, goal: 1, count: { finishedPacks ($0, $1) }),
         Achievement (id: "collection_5", title: "Curator", detail: "Finish five collections.",

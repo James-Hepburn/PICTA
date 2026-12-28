@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes the 1024x1024 Game Center images in AppStore/achievements from the mosaics in Levels.txt.
+"""Makes the 1024x1024 Game Center images in AppStore/achievements from the mosaics of the game.
 
     python3 Tools/make_achievement_images.py      needs Pillow (made with 10.4.0)
 
@@ -7,6 +7,7 @@ The palette is read from GameData.swift, so the images always match the game.
 """
 import pathlib
 import re
+import subprocess
 from PIL import Image, ImageDraw
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -20,7 +21,9 @@ PICTURES = {  # achievement ID: the level whose mosaic stands for it
 palette = {k: tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
            for k, h in re.findall(r'\("(\w)", "[^"]+", "([0-9A-F]{6})"\)', (ROOT / "PICTA/GameData.swift").read_text())}
 levels, current = {}, None
-for line in (ROOT / "PICTA/Levels.txt").read_text().splitlines():
+# Two of the pictures come from the paid packs, which are kept on the "packs" branch.
+text = subprocess.run(["git", "show", "packs:PICTA/Levels.txt"], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+for line in text.splitlines():
     line = line.strip()
     if line.startswith("@"):
         current = levels.setdefault(line[1:].split("|")[0].strip(), [])

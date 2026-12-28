@@ -121,7 +121,7 @@ final class PuzzleProgress: ObservableObject {
 
     // MARK: Daily streak
     /// Consecutive days solved. Today still counts as open until midnight.
-    func streak (today: Date = Date (), calendar: Calendar = .current) -> Int {
+    func streak (today: Date = Date (), calendar: Calendar = DailyPuzzle.calendar) -> Int {
         var date = today
         if !dailyDays.contains (DailyPuzzle.key (for: date, calendar: calendar)) {
             guard let yesterday = calendar.date (byAdding: .day, value: -1, to: date) else { return 0 }

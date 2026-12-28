@@ -7,14 +7,12 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var showHowTo = false
     @State private var showAchievements = false
-    @EnvironmentObject private var store: Store
     @State private var today = Date ()
 
-    private var daily: NonogramPuzzle { DailyPuzzle.puzzle (for: today, from: gameData.freePacks) }
+    private var daily: NonogramPuzzle { DailyPuzzle.puzzle (for: today, from: gameData.packs) }
     private var dailyDone: Bool { progress.dailyDays.contains (DailyPuzzle.key (for: today)) }
-    private var myPacks: [NonogramPack] { gameData.packs.filter (store.isUnlocked) }
-    private var solvedCount: Int { myPacks.reduce (0) { $0 + progress.completedCount (in: $1) } }
-    private var levelCount: Int { myPacks.reduce (0) { $0 + $1.puzzles.count } }
+    private var solvedCount: Int { gameData.packs.reduce (0) { $0 + progress.completedCount (in: $1) } }
+    private var levelCount: Int { gameData.packs.reduce (0) { $0 + $1.puzzles.count } }
 
     var body: some View {
         NavigationStack {
@@ -136,6 +134,5 @@ struct ContentView: View {
     ContentView ()
         .environmentObject (GameData.shared)
         .environmentObject (PuzzleProgress.shared)
-        .environmentObject (Store.shared)
         .preferredColorScheme (.dark)
 }

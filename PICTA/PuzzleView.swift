@@ -4,11 +4,11 @@ import StoreKit
 // MARK: - Puzzle Screen
 /// Holds the player's place in a pack so they can move straight to the next level.
 struct PuzzleScreen: View {
-    let puzzles: [NonogramPuzzle]
+    @State private var puzzles: [NonogramPuzzle] // kept, so a daily mosaic open at midnight is not swapped for the next one
     @State private var index: Int
 
     init (puzzles: [NonogramPuzzle], index: Int) {
-        self.puzzles = puzzles
+        _puzzles = State (initialValue: puzzles)
         _index = State (initialValue: index)
     }
 

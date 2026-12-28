@@ -3,9 +3,9 @@
 - **Name** (30 max): PICTA: Nonogram Mosaics
 - **Subtitle** (30 max): Roman picture logic puzzles
 - **Keywords** (100 max): griddler,hanjie,pixel,art,color,grid,number,brain,daily,relaxing,offline,history,ancient,rome,paint
-- **Promotional text** (170 max): 100 free color nonograms from ancient Rome. Every one can be solved by logic alone, with no guessing and no ads.
+- **Promotional text** (170 max): 100 color nonograms from ancient Rome. Every one can be solved by logic alone, with no guessing and no ads.
 
-Leave "picross" out: it is a Nintendo trademark.
+Leave "picross" out: it is a Nintendo trademark. Leave "free" out too, because Apple does not want pricing in the listing or the screenshots.
 
 ## Description
 
@@ -13,7 +13,7 @@ Uncover the mosaics of ancient Rome, one tile at a time.
 
 PICTA is a color nonogram game. Use the number clues to work out where each tile belongs and reveal a hidden picture: a gladiator's helmet, a merchant ship, Vesuvius erupting.
 
-100 FREE LEVELS
+100 LEVELS
 • Ten collections, including the Roman legion, the gods, the Colosseum and Pompeii
 • Grids from 5×5 for beginners to 15×15 for experts
 • Every level can be solved by logic. You never have to guess.

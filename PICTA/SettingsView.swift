@@ -7,7 +7,6 @@ struct SettingsView: View {
     @AppStorage(AppSettings.relaxed) private var relaxed = false
     @AppStorage(AppSettings.autoMark) private var autoMark = true
     @AppStorage(AppSettings.colorLetters) private var colorLetters = false
-    @EnvironmentObject private var store: Store
 
     var body: some View {
         NavigationStack {
@@ -31,12 +30,11 @@ struct SettingsView: View {
                     Toggle ("Sound", isOn: $sound)
                     Toggle ("Haptics", isOn: $haptics)
                 }
-                Section ("Purchases") {
-                    Button ("Restore purchases") { Task { await store.restore () } }
-                        .disabled (store.isBusy)
+                Section {
+                    Link ("Privacy Policy", destination: URL (string: "https://james-hepburn.github.io/picta/privacy.html")!)
+                    Link ("Support", destination: URL (string: "https://james-hepburn.github.io/picta/support.html")!)
                 }
             }
-            .storeMessage ()
             .navigationTitle ("Settings")
             .navigationBarTitleDisplayMode (.inline)
             .toolbar {

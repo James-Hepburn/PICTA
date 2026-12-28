@@ -2,22 +2,11 @@
 
 ## 1. App ID
 
-In Certificates, IDs & Profiles, open `emre.PICTA` and turn on **Game Center**, **In-App Purchase** and **iCloud** (key-value storage only, no CloudKit container).
+In Certificates, IDs & Profiles, open `emre.PICTA` and turn on **Game Center** and **iCloud** (key-value storage only, no CloudKit container).
 
-## 2. Paid packs
+## 2. Price
 
-They need an active Paid Apps agreement. Until these products can be bought, the app hides both packs, so it can be released without them.
-
-Create two **Non-Consumable** purchases. The IDs must match exactly and can't be reused later.
-
-| Product ID | Name | Description | Suggested price |
-|---|---|---|---|
-| `emre.PICTA.pack.egypt` | Land of the Nile | 12 mosaics from ancient Egypt | $1.99 |
-| `emre.PICTA.pack.greece` | Greek Legends | 12 mosaics from ancient Greece | $1.99 |
-
-- Each needs a review screenshot: open the pack in the app while it is locked.
-- Attach both to the app version when submitting. The first purchases of an app are reviewed together with a version.
-- To buy for free while testing, run the app from Xcode. The scheme uses `PICTA.storekit`.
+Free, with no in-app purchases. The two paid packs planned for a later update are on the `packs` branch, with their products listed in that branch's copy of this file.
 
 ## 3. Game Center achievements
 
@@ -44,10 +33,10 @@ Then turn on Game Center for the version and add all 14.
 
 ## 4. App Privacy
 
-The app sends nothing to the developer. Progress goes to the player's own iCloud account.
+The app sends nothing to the developer. Progress goes to the player's own iCloud account, and achievements go to Apple's Game Center.
 
-## Adding another pack later
+The answer is **Data Not Collected**. The privacy policy link is `https://james-hepburn.github.io/picta/privacy.html`, and the support link is `https://james-hepburn.github.io/picta/support.html`. The pages are in `site/`.
 
-1. Add it to `PICTA/Levels.txt` with a product ID as the fifth field of its `#` line.
-2. Add the same ID to `PICTA.storekit` and to App Store Connect.
-3. Update the counts in the tests and run them. They flag any level that needs a guess.
+## Adding levels later
+
+Add them to `PICTA/Levels.txt`, update the counts in the tests and run them. They flag any level that needs a guess.

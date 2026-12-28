@@ -28,7 +28,6 @@
 		AA0000000000000000000010 /* PICTATests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PICTATests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA0000000000000000000020 /* PICTAUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PICTAUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA0000000000000000000030 /* PICTA.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PICTA.entitlements; sourceTree = "<group>"; };
-		AA0000000000000000000031 /* PICTA.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = PICTA.storekit; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -81,7 +80,6 @@
 				AA0000000000000000000011 /* PICTATests */,
 				AA0000000000000000000021 /* PICTAUITests */,
 				AA0000000000000000000030 /* PICTA.entitlements */,
-				AA0000000000000000000031 /* PICTA.storekit */,
 				2C31F5D12F5D1113000AE8D9 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -399,12 +397,14 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CODE_SIGN_ENTITLEMENTS = PICTA.entitlements;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = 84CRSR6T78;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = PICTA;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.puzzle-games";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "PICTA saves the mosaics you share to your photos.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -438,12 +438,14 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CODE_SIGN_ENTITLEMENTS = PICTA.entitlements;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = 84CRSR6T78;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = PICTA;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.puzzle-games";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "PICTA saves the mosaics you share to your photos.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
